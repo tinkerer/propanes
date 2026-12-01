@@ -406,7 +406,7 @@ function ToolUseMessage({ message, sessionId, interactive }: { message: ParsedMe
     case 'WebFetch':
       return <WebFetchToolUse toolInput={toolInput} cat={cat} />;
     case 'AskUserQuestion':
-      return <AskUserQuestionToolUse toolInput={toolInput} cat={cat} sessionId={sessionId} interactive={interactive} />;
+      return <AskUserQuestionToolUse toolInput={toolInput} cat={cat} sessionId={sessionId} promptId={message.toolUseId ?? message.id} interactive={interactive} />;
     case 'TaskCreate':
     case 'TaskUpdate':
     case 'TaskList':
@@ -669,7 +669,7 @@ function WebFetchToolUse({ toolInput, cat }: { toolInput?: Record<string, unknow
   );
 }
 
-function AskUserQuestionToolUse({ toolInput, cat, sessionId, interactive }: { toolInput?: Record<string, unknown>; cat: string; sessionId?: string; interactive?: boolean }) {
+function AskUserQuestionToolUse({ toolInput, cat, sessionId, promptId, interactive }: { toolInput?: Record<string, unknown>; cat: string; sessionId?: string; promptId: string; interactive?: boolean }) {
   const questions = toolInput?.questions as Question[] | undefined;
   const answers = toolInput?.answers as Record<string, string> | undefined;
   const hasAnswers = answers && Object.keys(answers).length > 0;
@@ -678,7 +678,7 @@ function AskUserQuestionToolUse({ toolInput, cat, sessionId, interactive }: { to
   if (interactive && sessionId && questions && questions.length > 0 && !hasAnswers) {
     return (
       <div class={`sm-message sm-tool-use ${cat}`}>
-        <AskUserQuestionPrompt sessionId={sessionId} questions={questions} />
+        <AskUserQuestionPrompt key={`${sessionId}:${promptId}`} sessionId={sessionId} promptId={promptId} questions={questions} />
       </div>
     );
   }

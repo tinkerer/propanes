@@ -3,7 +3,8 @@ import { api } from '../../lib/api.js';
 import { resumeSession, lastResumeError, lastTerminalInput } from '../../lib/sessions.js';
 import { shouldYieldAutoFocus } from '../../lib/focus-guard.js';
 import { composerEnterAction, canExplicitlyResume } from '../../lib/composer-submit.js';
-import { sendKeysReliable, queuedSends, outboxErrors, dismissOutboxError } from '../../lib/send-outbox.js';
+import { sendKeysReliable, queuedSends, outboxErrors, dismissOutboxError, cancelQueuedSend } from '../../lib/send-outbox.js';
+import { sessionInputDraftKey, readSessionInputDraft, saveSessionInputDraft, clearSubmittedSessionInput } from '../../lib/session-input-drafts.js';
 import type { ParsedMessage } from '../../lib/output-parser.js';
 
 export interface SessionInputBarProps {
@@ -134,7 +135,8 @@ function summarizePendingTool(msg: ParsedMessage | null | undefined): string | n
 // ---------------------------------------------------------------------------
 
 export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning }: SessionInputBarProps) {
-  const [text, setText] = useState('');
+  const messageDraftKey = sessionInputDraftKey(sessionId, 'message');
+  const text = readSessionInputDraft(messageDraftKey) ?? '';
   const [answer, setAnswer] = useState<AnswerState | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -144,15 +146,28 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
 
   const isWaiting = inputState === 'waiting';
   const askQuestion = isWaiting ? extractAskUserQuestion(lastMessage) : null;
+  const answerDraftKey = askQuestion && lastMessage
+    ? sessionInputDraftKey(sessionId, 'answer', lastMessage.toolUseId ?? lastMessage.id)
+    : null;
+  const pendingMessage = queuedSends.value.find((item) => item.sessionId === sessionId);
+  const messageBusy = submitting || stopping || !!pendingMessage;
+
+  function updateMessage(value: string) {
+    saveSessionInputDraft(messageDraftKey, value || null);
+  }
 
   // Reset answer state when question changes
   useEffect(() => {
     if (askQuestion) {
-      setAnswer(initAnswer(askQuestion));
+      const initial = initAnswer(askQuestion);
+      if (initial.kind === 'text' && answerDraftKey) {
+        initial.value = readSessionInputDraft(answerDraftKey) ?? initial.value;
+      }
+      setAnswer(initial);
     } else {
       setAnswer(null);
     }
-  }, [askQuestion?.question, askQuestion?.options?.length]);
+  }, [answerDraftKey, askQuestion?.question, askQuestion?.options?.length]);
 
   // Auto-focus when entering waiting state. Keystrokes in a PTY pane flap the
   // state active → waiting (see focus-guard.ts), so never grab focus away from
@@ -180,14 +195,14 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
   // quick-action sends stay direct — they respond to a specific prompt on
   // screen and must not fire late against a different one.
   async function sendTerminalText(value: string) {
-    if (!value.trim() || submitting || stopping) return;
+    if (!value.trim() || messageBusy) return;
     setSubmitting(true);
     setError(null);
     try {
-      const result = await sendKeysReliable(sessionId, { keys: value, enter: true });
-      if (result.ok || result.queued) {
-        setText('');
-      } else {
+      const result = await sendKeysReliable(sessionId, { keys: value, enter: true }, () => {
+        clearSubmittedSessionInput(messageDraftKey, value);
+      });
+      if (!result.ok && !result.queued) {
         // Sending to a process that exited must never silently start another.
         const session = await api.getAgentSession(sessionId);
         if (session?.status && !['running', 'pending'].includes(session.status)) {
@@ -205,7 +220,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
   async function submitPrompt(value: string, event: MouseEvent) {
     if (!canExplicitlyResume(event)) return;
     const additionalPrompt = value.trim();
-    if (!additionalPrompt || submitting || stopping) return;
+    if (!additionalPrompt || messageBusy) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -215,7 +230,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
         const realMsg = real && real.sessionId === sessionId ? real.message : null;
         throw new Error(realMsg ? `Resume failed: ${realMsg}` : 'Resume failed');
       }
-      setText('');
+      clearSubmittedSessionInput(messageDraftKey, value);
     } catch (err: any) {
       setError(err.message || String(err));
     } finally {
@@ -232,6 +247,9 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
     try {
       const result = await api.sendKeys(sessionId, { keys: value, enter: true });
       if (!result.ok) throw new Error(result.error || 'send-keys failed');
+      if (answer.kind === 'text' && answerDraftKey) {
+        clearSubmittedSessionInput(answerDraftKey, answer.value);
+      }
       setAnswer(null);
     } catch (err: any) {
       setError(err.message || String(err));
@@ -256,7 +274,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
 
   async function resumeWithInterruption(value: string) {
     const additionalPrompt = value.trim();
-    if (!additionalPrompt || submitting || stopping) return;
+    if (!additionalPrompt || messageBusy) return;
     setStopping(true);
     setError(null);
     try {
@@ -266,7 +284,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
         const realMsg = real && real.sessionId === sessionId ? real.message : null;
         throw new Error(realMsg ? `Stop and resume failed: ${realMsg}` : 'Stop and resume failed');
       }
-      setText('');
+      clearSubmittedSessionInput(messageDraftKey, value);
     } catch (err: any) {
       setError(err.message || String(err));
     } finally {
@@ -275,7 +293,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
   }
 
   function onTerminalInputKeyDown(ev: KeyboardEvent) {
-    if (ev.key === 'Enter' && !ev.shiftKey) {
+    if (composerEnterAction(ev, true) === 'send') {
       ev.preventDefault();
       sendTerminalText(text);
     }
@@ -294,21 +312,24 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
   }
 
   function onTextareaKeyDown(ev: KeyboardEvent) {
-    if (ev.key === 'Enter' && !ev.shiftKey) {
+    if (composerEnterAction(ev, true) === 'send') {
       ev.preventDefault();
       sendAnswer();
     }
   }
 
   const dimmed = !isRunning || inputState === 'idle';
-  const queuedCount = queuedSends.value.filter((q) => q.sessionId === sessionId).length;
-  const queuedNote = queuedCount > 0 && (
+  const queuedNote = pendingMessage && (
     <div class="conv-input-bar-queued">
-      {queuedCount === 1 ? '1 message queued' : `${queuedCount} messages queued`} — will send when back online
+      {pendingMessage.transmitted ? 'Sending queued message…' : 'Message queued until you reconnect.'}
+      {!pendingMessage.transmitted && (
+        <button type="button" class="conv-input-bar-outbox-dismiss" onClick={() => cancelQueuedSend(pendingMessage.id)}>
+          Cancel queued send
+        </button>
+      )}
     </div>
   );
-  // A queued message that could not be delivered (evicted, or its flush
-  // failed) is gone — surface it, with the text, until dismissed.
+  // A failed queued send leaves the text available for retry.
   const outboxErr = outboxErrors.value[sessionId];
   const outboxNote = outboxErr && (
     <div class="conv-input-bar-error conv-input-bar-outbox-error">
@@ -388,7 +409,11 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
             placeholder="Type your answer... (Enter to send, Shift+Enter for newline)"
             value={answer.value}
             disabled={submitting}
-            onInput={(e) => setAnswer({ kind: 'text', value: (e.target as HTMLTextAreaElement).value })}
+            onInput={(e) => {
+              const value = (e.target as HTMLTextAreaElement).value;
+              if (answerDraftKey) saveSessionInputDraft(answerDraftKey, value);
+              setAnswer({ kind: 'text', value });
+            }}
             onKeyDown={onTextareaKeyDown}
           />
         )}
@@ -437,15 +462,15 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
             class="conv-input-bar-input"
             placeholder="Type a response..."
             value={text}
-            disabled={submitting || stopping}
-            onInput={(e) => setText((e.target as HTMLInputElement).value)}
+            disabled={messageBusy}
+            onInput={(e) => updateMessage((e.target as HTMLInputElement).value)}
             onKeyDown={onTerminalInputKeyDown}
           />
           {isRunning && (
             <button
               type="button"
               class="conv-input-bar-stop"
-              disabled={!text.trim() || submitting || stopping}
+              disabled={!text.trim() || messageBusy}
               onClick={() => resumeWithInterruption(text)}
               title="Stop the running session and resume with this text"
             >
@@ -455,7 +480,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
           <button
             type="button"
             class="conv-input-bar-send"
-            disabled={!text.trim() || submitting || stopping}
+            disabled={!text.trim() || messageBusy}
             onClick={() => sendTerminalText(text)}
           >
             Send
@@ -478,15 +503,15 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
           class="conv-input-bar-input"
           placeholder={isRunning ? 'Send prompt to session...' : 'Resume with a follow-up...'}
           value={text}
-          disabled={submitting || stopping}
-          onInput={(e) => setText((e.target as HTMLInputElement).value)}
+          disabled={messageBusy}
+          onInput={(e) => updateMessage((e.target as HTMLInputElement).value)}
           onKeyDown={onGeneralInputKeyDown}
         />
         {isRunning && (
           <button
             type="button"
             class="conv-input-bar-stop"
-            disabled={!text.trim() || submitting || stopping}
+            disabled={!text.trim() || messageBusy}
             onClick={() => resumeWithInterruption(text)}
             title="Stop the running session and resume with this text"
           >
@@ -496,7 +521,7 @@ export function SessionInputBar({ sessionId, lastMessage, inputState, isRunning 
         <button
           type="button"
           class="conv-input-bar-send"
-          disabled={!text.trim() || submitting || stopping}
+          disabled={!text.trim() || messageBusy}
           onClick={(event) => isRunning ? sendTerminalText(text) : submitPrompt(text, event)}
           title={isRunning ? 'Send this text and press Enter in the running session' : 'Resume with this prompt'}
         >
