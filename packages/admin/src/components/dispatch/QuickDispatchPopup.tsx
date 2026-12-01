@@ -119,8 +119,7 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
   const [dispatchType, setDispatchType] = useState<DispatchType>(
     (transient && initialDispatchType) || settings?.dispatchType || initialDispatchType || 'agent'
   );
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [launchError, setLaunchError] = useState<{ feedbackId: string; message: string } | null>(null);
   const [agents, setAgents] = useState<any[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>(settings?.agentId || '');
   // null = default CSS width + natural (content-driven) height. Set once the
@@ -248,13 +247,16 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
     };
   }, []);
 
-  // Escape to close
+  // Handle Escape inside the popup before the global shortcut listener.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+      if (e.key !== 'Escape' || !panelRef.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
     }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
   // Click-away close
@@ -280,21 +282,22 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
   }, [onClose]);
 
   async function handleSubmit(data: UnifiedComposerData) {
-    if (!data.text.trim() || submitting) return;
-    setSubmitting(true);
-    setError('');
+    if (!data.text) throw new Error('Enter a prompt to create a ticket.');
+    setLaunchError(null);
+    const fileBlock = data.files.length > 0
+      ? `\n\n---\nAttached files (read from these local paths if you are on the server host):\n${data.files.map((f) => `- ${f.path}${f.url ? ` (download: ${f.url})` : ''}`).join('\n')}`
+      : '';
+    const fb = await api.createFeedback({
+      title: data.text.slice(0, 200),
+      description: `${data.text}${fileBlock}`,
+      type: 'manual',
+      appId,
+      tags: dispatchType === 'agent' ? [] : [dispatchType],
+    });
+    if (typeof fb?.id !== 'string' || !fb.id.trim()) {
+      throw new Error('ProPanes did not confirm ticket creation.');
+    }
     try {
-      const fileBlock = data.files.length > 0
-        ? `\n\n---\nAttached files (read from these local paths if you are on the server host):\n${data.files.map((f) => `- ${f.path}${f.url ? ` (download: ${f.url})` : ''}`).join('\n')}`
-        : '';
-      const fb = await api.createFeedback({
-        title: data.text.trim().slice(0, 200),
-        description: `${data.text.trim()}${fileBlock}`,
-        type: 'manual',
-        appId,
-        tags: dispatchType === 'agent' ? [] : [dispatchType],
-      });
-
       // Upload images (pasted screenshots + captured screenshots)
       if (data.images.length > 0) {
         await Promise.all(
@@ -304,9 +307,6 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
 
       // If we have element selections, append them to the feedback description
       if (data.elements.length > 0) {
-        const elDesc = data.elements.map((el) =>
-          `[${el.tagName}${el.id ? `#${el.id}` : ''}${el.classes?.length ? `.${el.classes.join('.')}` : ''}] ${el.textContent?.slice(0, 100) || ''}`,
-        ).join('\n');
         await api.updateFeedback(fb.id, {
           customData: JSON.stringify({ selectedElements: data.elements }),
         }).catch(() => {});
@@ -336,6 +336,7 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
           instructions: data.text.trim(),
           rounds: 2,
         });
+        if (!result.dispatched) throw new Error(result.response || 'Powwow launch failed.');
         if (result.sessionId) {
           openSession(result.sessionId);
         }
@@ -360,16 +361,20 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
         permissionProfile: dispatchType === 'yolo' && explicitYoloAgent ? 'interactive-yolo' : undefined,
       });
 
+      if (!result.dispatched) throw new Error(result.error || result.response || 'Session launch failed.');
       if (result.sessionId) {
         openSession(result.sessionId);
       }
       loadAllSessions();
       (onSubmitClose || onClose)();
-    } catch (err: any) {
-      console.error('Quick dispatch failed:', err.message);
-      setError(err.message || 'Cook failed');
+    } catch (err) {
+      // The prompt is already in this ticket. Let the composer clear the
+      // submitted draft and give the operator a way to dispatch the ticket.
+      setLaunchError({
+        feedbackId: fb.id,
+        message: err instanceof Error ? err.message : String(err),
+      });
     }
-    setSubmitting(false);
   }
 
   const headerAppLabel = appName && appName !== 'Unlinked' ? appName : 'Unlinked';
@@ -398,20 +403,25 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
       </div>
       <div class="qdp-composer-wrap">
         <UnifiedComposer
+          key={appKey}
           onSubmit={handleSubmit}
           placeholder="What should we cook up?"
           submitTitle={dispatchType === 'yolo' ? 'YOLO Cook' : 'Cook It'}
           submitIcon="send"
-          disabled={submitting}
           initialText={initialText}
           draftKey={transient ? undefined : `qdp-${appKey}`}
           className="qdp-unified-composer"
-          error={error || null}
           rows={3}
           autoFocus
           draftStorage="local"
           uploadMeta={{ appId }}
         />
+        {launchError && (
+          <div class="interrupt-bar-error" role="alert">
+            {launchError.message}{' '}
+            <a href={`#/tickets/${encodeURIComponent(launchError.feedbackId)}`} onClick={onClose}>Open saved ticket</a>
+          </div>
+        )}
       </div>
       <div class="qdp-footer">
         <div class="qdp-selects">

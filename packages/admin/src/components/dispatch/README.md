@@ -83,16 +83,15 @@ All dispatch actions call `api.dispatch({ feedbackId, agentEndpointId, instructi
    - Per CLAUDE.md PERMISSION_PROFILES section: yolo profiles skip permission prompts
    - Useful for unattended runs but dangerous if agent is not vetted
 
-2. **Draft persistence in QuickDispatchPopup** (`src/components/dispatch/QuickDispatchPopup.tsx:173`):
-   - Draft auto-saved to localStorage on every change (text, dispatchType, agentId)
-   - Draft cleared only on successful submit or via "Clear" button
-   - Dismissing the popup (Escape, click-away) does NOT clear; draft persists
-   - User can see leftover draft when reopening popup for same appKey
+2. **Quick Launch prompt drafts** (`QuickDispatchPopup.tsx`, `UnifiedComposer.tsx`):
+   - Prompt edits are saved in localStorage for the selected app. Escape and click-away preserve the draft for reopening.
+   - Clear the submitted draft only after the feedback API confirms creation with a ticket ID. If creation fails, keep the prompt available for retry.
+   - If launching fails after ticket creation, show a link to the saved ticket so the operator can continue there.
 
-3. **Image uploads in QuickDispatchPopup** (`src/components/dispatch/QuickDispatchPopup.tsx:255`):
+3. **Image uploads in QuickDispatchPopup**:
    - Creates feedback first (title/desc/appId) → gets feedbackId
    - Then uploads images in parallel via `api.saveImageAsNew(fb.id, blob)`
-   - If image upload fails, dispatch continues but images are missing
+   - If image upload fails, the popup links to the saved ticket
    - Each blob gets Object URL; cleanup in useEffect return
 
 4. **SetupAssistantDialog target hint** (`src/components/dispatch/SetupAssistantDialog.tsx:112`):

@@ -49,6 +49,7 @@ export type UnifiedComposerData = {
 };
 
 export type UnifiedComposerProps = {
+  /** Resolve when the submission is accepted, or reject to keep the draft. */
   onSubmit: (data: UnifiedComposerData) => Promise<void> | void;
   placeholder: string;
   submitTitle: string;
@@ -126,14 +127,17 @@ function localDraftKey(key: string): string {
   return `${LOCAL_DRAFT_PREFIX}${key}`;
 }
 
-function saveLocalDraft(key: string, payload: ComposerDraftPayload): void {
+function saveLocalDraft(key: string, payload: ComposerDraftPayload): string | null {
   try {
     if (!payload.text && !payload.attachmentsJson) {
       localStorage.removeItem(localDraftKey(key));
-      return;
+      return null;
     }
-    localStorage.setItem(localDraftKey(key), JSON.stringify(payload));
+    const serialized = JSON.stringify(payload);
+    localStorage.setItem(localDraftKey(key), serialized);
+    return serialized;
   } catch { /* best-effort */ }
+  return null;
 }
 
 function readLocalDraft(key: string): { text: string; attachmentsJson: string | null } | null {
@@ -165,10 +169,6 @@ async function pushDraft(key: string, payload: { text: string; attachmentsJson?:
   } catch { /* best-effort */ }
 }
 
-function pushLocalDraft(key: string, payload: ComposerDraftPayload): void {
-  saveLocalDraft(key, payload);
-}
-
 async function clearDraftApi(key: string): Promise<void> {
   saveLocalDraft(key, { text: '' });
   try {
@@ -179,8 +179,14 @@ async function clearDraftApi(key: string): Promise<void> {
   } catch { /* best-effort */ }
 }
 
-function clearLocalDraft(key: string): void {
-  saveLocalDraft(key, { text: '' });
+function clearLocalDraft(key: string, expected: string): boolean {
+  try {
+    if (localStorage.getItem(localDraftKey(key)) !== expected) return false;
+    localStorage.removeItem(localDraftKey(key));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function loadDraft(key: string): Promise<{ text: string; attachmentsJson: string | null } | null> {
@@ -282,6 +288,8 @@ export function UnifiedComposer({
 
   const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftLoadedKeyRef = useRef<string | null>(null);
+  const localTextEditedRef = useRef(false);
+  const localSnapshotRef = useRef<string | null>(null);
 
   const error = externalError ?? internalError;
 
@@ -312,7 +320,9 @@ export function UnifiedComposer({
         draftImageStore.load(draftKey),
       ]);
       if (cancelled) return;
-      if (draft && draft.text && !core.text) core.setText(draft.text);
+      if (draft?.text && !core.text && !(draftStorage === 'local' && localTextEditedRef.current)) {
+        core.setText(draft.text);
+      }
       const attachments = parseDraftAttachments(draft?.attachmentsJson);
       if (attachments.elements?.length && core.elements.length === 0) {
         core.setElements(attachments.elements);
@@ -338,10 +348,33 @@ export function UnifiedComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
 
-  // Debounced autosave on every keystroke. Empty text deletes the row server-
-  // side; the route handles that.
+  // Quick Launch saves text in the input event so closing or reloading the
+  // page immediately after typing still leaves a draft.
+  function updateText(text: string) {
+    if (draftKey && draftStorage === 'local') {
+      localTextEditedRef.current = true;
+      localSnapshotRef.current = saveLocalDraft(draftKey, {
+        text,
+        attachmentsJson: serializeDraftAttachments(core.elements, core.files),
+      });
+    }
+    core.setText(text);
+  }
+
+  useLayoutEffect(() => {
+    if (draftStorage !== 'local' || !draftKey || draftHydratedKey !== draftKey) return;
+    const attachmentsJson = serializeDraftAttachments(core.elements, core.files);
+    if (core.text || attachmentsJson) {
+      localSnapshotRef.current = saveLocalDraft(draftKey, { text: core.text, attachmentsJson });
+    } else if (localSnapshotRef.current) {
+      clearLocalDraft(draftKey, localSnapshotRef.current);
+      localSnapshotRef.current = null;
+    }
+  }, [draftKey, draftHydratedKey, draftStorage, core.text, core.elements, core.files]);
+
+  // Server-backed drafts keep the debounced autosave.
   useEffect(() => {
-    if (!draftKey) return;
+    if (!draftKey || draftStorage !== 'server') return;
     if (draftHydratedKey !== draftKey) return;
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
     draftSaveTimerRef.current = setTimeout(() => {
@@ -350,11 +383,7 @@ export function UnifiedComposer({
         text: core.text,
         attachmentsJson: serializeDraftAttachments(core.elements, core.files),
       };
-      if (draftStorage === 'local') {
-        pushLocalDraft(draftKey, payload);
-      } else {
-        void pushDraft(draftKey, payload);
-      }
+      void pushDraft(draftKey, payload);
     }, DRAFT_DEBOUNCE_MS);
     return () => {
       if (draftSaveTimerRef.current) {
@@ -364,11 +393,7 @@ export function UnifiedComposer({
           text: core.text,
           attachmentsJson: serializeDraftAttachments(core.elements, core.files),
         };
-        if (draftStorage === 'local') {
-          pushLocalDraft(draftKey, payload);
-        } else {
-          void pushDraft(draftKey, payload);
-        }
+        void pushDraft(draftKey, payload);
       }
     };
   }, [draftKey, draftHydratedKey, draftStorage, core.text, core.elements, core.files]);
@@ -530,6 +555,12 @@ export function UnifiedComposer({
     core.setSubmitting(true);
     setInternalError(null);
     try {
+      const submittedDraft = draftKey && draftStorage === 'local'
+        ? saveLocalDraft(draftKey, {
+          text: core.text,
+          attachmentsJson: serializeDraftAttachments(core.elements, core.files),
+        })
+        : null;
       // Extract blobs from core images (UnifiedComposer always uses blob mode)
       const blobs: Blob[] = [];
       const names: string[] = [];
@@ -568,12 +599,14 @@ export function UnifiedComposer({
           clearTimeout(draftSaveTimerRef.current);
           draftSaveTimerRef.current = null;
         }
-        // Explicit: the caller may unmount us on success, in which case the
-        // autosave effect never sees the cleared image list.
-        draftImageStore.clear(draftKey);
         if (draftStorage === 'local') {
-          clearLocalDraft(draftKey);
+          // A newer draft may have been saved while the request was pending.
+          localSnapshotRef.current = null;
+          if (submittedDraft && clearLocalDraft(draftKey, submittedDraft)) {
+            draftImageStore.clear(draftKey);
+          }
         } else {
+          draftImageStore.clear(draftKey);
           void clearDraftApi(draftKey);
         }
       }
@@ -788,7 +821,7 @@ export function UnifiedComposer({
           placeholder={placeholder}
           value={core.text}
           disabled={disabled || core.submitting}
-          onInput={(e) => core.setText((e.target as HTMLTextAreaElement).value)}
+          onInput={(e) => updateText((e.target as HTMLTextAreaElement).value)}
           onKeyDown={onKeyDown}
           onPaste={core.onPaste}
         />
