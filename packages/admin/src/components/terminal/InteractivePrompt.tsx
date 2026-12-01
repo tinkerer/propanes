@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../../lib/api.js';
+import { composerEnterAction } from '../../lib/composer-submit.js';
+import { sessionInputDraftKey, readSessionInputDraft, saveSessionInputDraft, clearSubmittedSessionInput } from '../../lib/session-input-drafts.js';
 
 export interface QuestionOption {
   label: string;
@@ -15,6 +17,7 @@ export interface Question {
 
 interface Props {
   sessionId: string;
+  promptId: string;
   questions: Question[];
   disabled?: boolean;
   onSubmitted?: () => void;
@@ -34,7 +37,9 @@ function serializeAnswer(a: QAnswer): string {
   return [...a.values].join(', ');
 }
 
-export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmitted }: Props) {
+export function AskUserQuestionPrompt({ sessionId, promptId, questions, disabled, onSubmitted }: Props) {
+  const progressKey = sessionInputDraftKey(sessionId, 'inline-progress', promptId);
+  const [submittedCount, setSubmittedCount] = useState(() => Number(readSessionInputDraft(progressKey)) || 0);
   const [answers, setAnswers] = useState<QAnswer[]>(() => questions.map(initAnswer));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,8 +54,18 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
     return () => clearTimeout(t);
   }, []);
 
-  const canSubmit = !disabled && !submitting && questions.every((q, i) => {
-    const a = answers[i];
+  function draftKey(index: number): string {
+    return sessionInputDraftKey(sessionId, 'inline-answer', promptId, String(index));
+  }
+
+  const currentAnswers = questions.map((question, i) => {
+    const answer = answers[i] ?? initAnswer(question);
+    return answer.kind === 'text'
+      ? { kind: 'text' as const, value: readSessionInputDraft(draftKey(i)) ?? '' }
+      : answer;
+  });
+  const canSubmit = !disabled && !submitting && submittedCount < questions.length && currentAnswers.every((a, i) => {
+    if (i < submittedCount) return true;
     if (a.kind === 'single') return a.value !== null;
     if (a.kind === 'multi') return a.values.size > 0;
     return a.value.trim().length > 0;
@@ -64,9 +79,8 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
       // Strategy: send each answer line-by-line. For single questions, just
       // send the label text followed by Enter. Claude CLI's AskUserQuestion
       // accepts free-text input of the option label (matched case-insensitively).
-      for (let i = 0; i < questions.length; i++) {
-        const q = questions[i];
-        const a = answers[i];
+      for (let i = submittedCount; i < questions.length; i++) {
+        const a = currentAnswers[i];
         const text = serializeAnswer(a);
         if (!text) continue;
         const result = await api.sendKeys(sessionId, {
@@ -74,6 +88,9 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
           enter: true,
         });
         if (!result.ok) throw new Error(result.error || 'send-keys failed');
+        setSubmittedCount(i + 1);
+        saveSessionInputDraft(progressKey, i + 1 < questions.length ? String(i + 1) : null);
+        if (a.kind === 'text') clearSubmittedSessionInput(draftKey(i), a.value);
         // Claude CLI needs a small delay between multi-question answers so it
         // registers each as a separate input.
         if (i < questions.length - 1) await new Promise(r => setTimeout(r, 60));
@@ -91,7 +108,7 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
   }
 
   function onTextKeyDown(ev: KeyboardEvent) {
-    if (ev.key === 'Enter' && !ev.shiftKey) {
+    if (composerEnterAction(ev, true) === 'send') {
       ev.preventDefault();
       submit();
     }
@@ -106,7 +123,8 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
         {!disabled && <span class="sm-iprompt-badge live">awaiting input</span>}
       </div>
       {questions.map((q, qi) => {
-        const a = answers[qi];
+        const a = currentAnswers[qi];
+        const answerDisabled = disabled || submitting || qi < submittedCount;
         return (
           <div key={qi} class="sm-iprompt-question">
             {q.header && <div class="sm-iprompt-q-badge">{q.header}</div>}
@@ -117,11 +135,11 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
                 class="sm-iprompt-textarea"
                 rows={3}
                 value={a.value}
-                disabled={disabled || submitting}
+                disabled={answerDisabled}
                 placeholder="Type your answer. Enter to submit, Shift+Enter for newline."
                 onInput={(e) => {
                   const v = (e.target as HTMLTextAreaElement).value;
-                  updateAnswer(qi, () => ({ kind: 'text', value: v }));
+                  saveSessionInputDraft(draftKey(qi), v || null);
                 }}
                 onKeyDown={onTextKeyDown}
               />
@@ -134,7 +152,7 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
                       key={oi}
                       type="button"
                       class={`sm-iprompt-option ${selected ? 'selected' : ''}`}
-                      disabled={disabled || submitting}
+                      disabled={answerDisabled}
                       onClick={() => updateAnswer(qi, () => ({ kind: 'single', value: opt.label }))}
                     >
                       <span class="sm-iprompt-option-marker">{selected ? '●' : '○'}</span>
@@ -155,7 +173,7 @@ export function AskUserQuestionPrompt({ sessionId, questions, disabled, onSubmit
                       key={oi}
                       type="button"
                       class={`sm-iprompt-option ${selected ? 'selected' : ''}`}
-                      disabled={disabled || submitting}
+                      disabled={answerDisabled}
                       onClick={() => updateAnswer(qi, prev => {
                         if (prev.kind !== 'multi') return prev;
                         const next = new Set(prev.values);

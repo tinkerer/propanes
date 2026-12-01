@@ -1,4 +1,5 @@
 import { MessageRenderer } from '../terminal/MessageRenderer.js';
+import { SessionInputBar } from '../conversation/SessionInputBar.js';
 import type { ParsedMessage } from '../../lib/output-parser.js';
 
 const LONG_OUTPUT = Array.from({ length: 80 }, (_, i) => `line ${i + 1}: lorem ipsum dolor sit amet`).join('\n');
@@ -70,10 +71,30 @@ const FIXTURES: Record<string, ParsedMessage[]> = {
       content: LONG_OUTPUT,
     },
   ],
+  'inline-text-answers': [{
+    id: 'fx-text-answers',
+    role: 'tool_use',
+    timestamp: 0,
+    toolName: 'AskUserQuestion',
+    toolInput: { questions: [{ question: 'First question' }, { question: 'Second question' }] },
+    content: '',
+  }],
 };
 
 export function MessageFixturesIsolate({ params }: { params: URLSearchParams }) {
   const name = params.get('fixture') || 'bash';
+  if (name === 'session-message' || name === 'session-answer') {
+    const answering = name === 'session-answer';
+    const lastMessage: ParsedMessage | undefined = answering ? {
+      id: 'fx-session-answer',
+      role: 'tool_use',
+      timestamp: 0,
+      toolName: 'AskUserQuestion',
+      toolInput: { question: 'What should the agent do next?' },
+      content: '',
+    } : undefined;
+    return <SessionInputBar sessionId={name} isRunning inputState={answering ? 'waiting' : 'active'} lastMessage={lastMessage} />;
+  }
   const messages = FIXTURES[name];
   if (!messages) {
     return (
@@ -89,7 +110,10 @@ export function MessageFixturesIsolate({ params }: { params: URLSearchParams }) 
       style="padding:16px;background:var(--pw-bg);min-height:100vh;box-sizing:border-box"
     >
       {messages.map((m, i) => (
-        <MessageRenderer key={m.id} message={m} messages={messages} index={i} />
+        <MessageRenderer key={m.id} message={m} messages={messages} index={i}
+          sessionId={name === 'inline-text-answers' ? name : undefined}
+          interactive={name === 'inline-text-answers'}
+        />
       ))}
     </div>
   );

@@ -7,7 +7,7 @@
 // input submitted while the tab has no connectivity (mobile backgrounding,
 // laptop sleep, network blip) fails and nothing ever resends it.
 //
-// The outbox closes that hole with strictly dup-free semantics:
+// The outbox handles delivery within the current page:
 // - A send attempted while `navigator.onLine === false` is recorded here,
 //   un-transmitted. It provably never reached the transport, so resending it
 //   on reconnect cannot duplicate — no server-side dedupe is needed.
@@ -16,8 +16,7 @@
 //   request may have reached the PTY), so it is deliberately NOT resent —
 //   send-keys types into a live terminal and a duplicate is worse than a
 //   drop. The failure surfaces to the operator exactly as before.
-// - The queue is bounded; the oldest entry is evicted past the cap and
-//   surfaced as failed so a perpetually-offline backlog can't grow unbounded.
+// - The queue is bounded. If it fills up, new sends stay in their drafts.
 //
 // Flush triggers: the browser `online` event and the admin WebSocket
 // reconnecting (both signal restored connectivity).
@@ -32,6 +31,8 @@ export interface QueuedSend {
   keys: string;
   enter: boolean;
   transmitted: boolean;
+  queued: boolean;
+  onDelivered?: () => void;
 }
 
 export const MAX_OUTBOX_ENTRIES = 50;
@@ -39,15 +40,10 @@ export const MAX_OUTBOX_ENTRIES = 50;
 let idCounter = 0;
 let entries: QueuedSend[] = [];
 
-/** Reactive view of un-transmitted queued sends, for UI badges. */
+/** Offline sends, including those awaiting acknowledgement after reconnect. */
 export const queuedSends = signal<ReadonlyArray<QueuedSend>>([]);
 
-/**
- * Per-session outbox failures (eviction or flush failure). The queued text is
- * gone at this point, so the message embeds it for manual re-send. Persists
- * until the operator dismisses it — a later successful send doesn't un-lose
- * the earlier message.
- */
+/** Per-session delivery failures. The composer retains the full draft. */
 export const outboxErrors = signal<Readonly<Record<string, string>>>({});
 
 function setOutboxError(sessionId: string, message: string) {
@@ -61,18 +57,13 @@ export function dismissOutboxError(sessionId: string) {
 }
 
 function publish() {
-  queuedSends.value = entries.filter((e) => !e.transmitted);
+  queuedSends.value = entries.filter((e) => e.queued).map((entry) => ({ ...entry }));
 }
 
-function record(sessionId: string, keys: string, enter: boolean): QueuedSend {
-  const entry: QueuedSend = { id: ++idCounter, sessionId, keys, enter, transmitted: false };
+function record(sessionId: string, keys: string, enter: boolean, onDelivered?: () => void): QueuedSend {
+  const queued = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const entry: QueuedSend = { id: ++idCounter, sessionId, keys, enter, queued, transmitted: !queued, onDelivered };
   entries.push(entry);
-  while (entries.length > MAX_OUTBOX_ENTRIES) {
-    const dropped = entries.shift()!;
-    if (!dropped.transmitted) {
-      setOutboxError(dropped.sessionId, `Dropped queued input (queue full): "${dropped.keys.slice(0, 60)}"`);
-    }
-  }
   publish();
   return entry;
 }
@@ -90,29 +81,30 @@ export interface SendOutcome {
 }
 
 /**
- * Send keys to a session with offline queueing. Callers treat
- * `{ queued: true }` as "safe to clear the input" — the text is retained
- * here and flushes on reconnect, in submit order.
+ * Send keys to a session with offline queueing. A queued send stays in the
+ * composer draft until the server acknowledges it, including across reloads.
  */
 export async function sendKeysReliable(
   sessionId: string,
   data: { keys: string; enter?: boolean },
+  onDelivered?: () => void,
 ): Promise<SendOutcome> {
-  const entry = record(sessionId, data.keys, data.enter !== false);
-
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    // Provably never reached the transport — leave queued for the flush.
-    return { ok: false, queued: true };
+  if (entries.some((entry) => entry.sessionId === sessionId)) {
+    return { ok: false, error: 'A message is already pending for this session.' };
   }
+  if (entries.length >= MAX_OUTBOX_ENTRIES) {
+    return { ok: false, error: 'The send queue is full. Try again after pending messages are sent.' };
+  }
+  const entry = record(sessionId, data.keys, data.enter !== false, onDelivered);
+  if (entry.queued) return { ok: false, queued: true };
 
   // Dispatched: delivery is now ambiguous on failure, so mark transmitted
   // first and never auto-resend (see module header).
-  entry.transmitted = true;
-  publish();
   try {
     const result = await api.sendKeys(sessionId, { keys: entry.keys, enter: entry.enter });
     resolve(entry.id);
     if (!result.ok) return { ok: false, error: result.error || 'send-keys failed' };
+    entry.onDelivered?.();
     return { ok: true };
   } catch (err: any) {
     resolve(entry.id);
@@ -138,17 +130,21 @@ export async function flushOutbox(): Promise<void> {
   if (flushing) return;
   flushing = true;
   try {
-    for (const entry of entries.filter((e) => !e.transmitted)) {
+    while (true) {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+      const entry = entries.find((item) => !item.transmitted);
+      if (!entry) break;
       entry.transmitted = true;
       publish();
       try {
         const result = await api.sendKeys(entry.sessionId, { keys: entry.keys, enter: entry.enter });
         if (!result.ok) {
-          setOutboxError(entry.sessionId, `Queued message failed to send — "${entry.keys.slice(0, 80)}" (${result.error || 'send-keys failed'})`);
+          setOutboxError(entry.sessionId, `Queued message failed to send. ${result.error || 'send-keys failed'}`);
+        } else {
+          entry.onDelivered?.();
         }
       } catch (err: any) {
-        setOutboxError(entry.sessionId, `Queued message failed to send — "${entry.keys.slice(0, 80)}" (${err?.message || String(err)})`);
+        setOutboxError(entry.sessionId, `Queued message failed to send. ${err?.message || String(err)}`);
       }
       resolve(entry.id);
     }
