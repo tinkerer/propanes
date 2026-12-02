@@ -360,21 +360,26 @@ export function applyLocalStatusOverrides(sessions: any[]): any[] {
 }
 
 export async function resolveSession(sessionId: string, feedbackId?: string) {
-  const alreadyExited = exitedSessions.value.has(sessionId);
   // Optimistic UI: reflect the resolve immediately. The kill round-trip can
   // take seconds when the session-service is busy, and serializing
   // kill → feedback-update → closeTab made the button look dead.
-  if (!alreadyExited) {
-    setLocalStatus(sessionId, 'killed');
-    markSessionExited(sessionId);
-  }
+  //
+  // Always send the kill. The local `exitedSessions` marker is persisted in
+  // localStorage and outlives the run it described: a session the terminal saw
+  // exit (e.g. across a session-service restart) can be recovered under the
+  // same id and be running again. Trusting the marker skipped the kill, so the
+  // feedback resolved while the session kept running in the sidebar. The
+  // server ignores a kill for a session that is not running.
+  const wasMarkedExited = exitedSessions.value.has(sessionId);
+  const known = allSessions.value.find((s) => s.id === sessionId)?.status;
+  if (!known || !TERMINAL_STATUSES.has(known)) setLocalStatus(sessionId, 'killed');
+  if (!wasMarkedExited) markSessionExited(sessionId);
   closeTab(sessionId);
   await Promise.all([
-    alreadyExited
-      ? Promise.resolve()
-      : api.killAgentSession(sessionId).catch((err: any) => {
-          console.error('Kill failed:', err.message);
-        }),
+    api.killAgentSession(sessionId).catch((err: any) => {
+      // An already-finished session answers 404; that is the expected case.
+      if (!wasMarkedExited) console.error('Kill failed:', err.message);
+    }),
     feedbackId
       ? api.updateFeedback(feedbackId, { status: 'resolved' }).catch((err: any) => {
           console.error('Resolve feedback failed:', err.message);
