@@ -9384,6 +9384,12 @@ body.pw-isolate {
   background: #1e293b;
 }
 
+/* Set while a divider/panel drag is in flight (lib/drag-shield.ts, which
+   positions the shield itself inline). */
+body.drag-shield-active {
+  user-select: none;
+}
+
 /* ── Request Panel ── */
 
 .request-panel-trigger {
