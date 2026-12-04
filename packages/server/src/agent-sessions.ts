@@ -390,12 +390,23 @@ export async function killSession(sessionId: string, reason = 'main-server killS
     return true;
   }
 
-  // If session is on a launcher, send kill to launcher
+  // If session is on a launcher, send kill to launcher. The launcher reports
+  // the exit (launcher_session_ended), which is what flips the row — but only
+  // for sessions it still holds. A launcher that restarted has forgotten its
+  // old sessions and silently ignores the kill, so a row it no longer lists
+  // would stay 'running' forever and Kill/Resolve would look dead. When the
+  // connected launcher has settled and does not list the session, fall
+  // through and mark the row killed here.
   if (session.launcherId) {
     const launcher = getLauncher(session.launcherId);
     if (launcher && launcher.ws.readyState === 1) {
       launcher.ws.send(JSON.stringify({ type: 'kill_session', sessionId }));
-      return true;
+      const ctx: LivenessContext = {
+        activeSvcSessions: null, serviceTmuxSessions: null, tmuxAvailable: undefined,
+        launcherSessions: new Set(launcher.activeSessions),
+      };
+      if (isSessionAliveNow(sessionId, session.launcherId, ctx) !== false) return true;
+      reason = `${reason}; launcher ${session.launcherId} no longer lists the session`;
     }
   }
 
