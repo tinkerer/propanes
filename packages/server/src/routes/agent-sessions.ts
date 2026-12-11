@@ -192,7 +192,7 @@ agentSessionRoutes.post('/search-content', async (c) => {
   const queryLower = query?.toLowerCase();
 
   for (const row of rows) {
-    const effectiveRuntime = row.endpointRuntime || row.session.runtime;
+    const effectiveRuntime = row.session.runtime || row.endpointRuntime;
     const jsonlPath = resolveJsonlPath(row.appProjectDir, row.session.cwd, row.session.claudeSessionId, effectiveRuntime, row.session.startedAt);
     if (!jsonlPath || !existsSync(jsonlPath)) continue;
 
@@ -301,7 +301,7 @@ agentSessionRoutes.get('/error-summary', async (c) => {
   }> = [];
 
   for (const row of rows) {
-    const effectiveRuntime = row.endpointRuntime || row.session.runtime;
+    const effectiveRuntime = row.session.runtime || row.endpointRuntime;
     const jsonlPath = resolveJsonlPath(row.appProjectDir, row.session.cwd, row.session.claudeSessionId, effectiveRuntime, row.session.startedAt);
     if (!jsonlPath || !existsSync(jsonlPath)) continue;
 
@@ -381,11 +381,15 @@ agentSessionRoutes.get('/error-summary', async (c) => {
 });
 
 // Select specific columns — exclude output_log (up to 512KB per row) for list queries
+// Runtime: the session row records what was actually launched, so it wins over
+// the endpoint's default. "Resume as Codex/Claude" switches runtime away from
+// the endpoint's, and reading the endpoint first sent JSONL lookups to the
+// wrong transcript store (no structured view for the resumed session).
 const sessionSelectFields = {
   id: schema.agentSessions.id,
   feedbackId: schema.agentSessions.feedbackId,
   agentEndpointId: schema.agentSessions.agentEndpointId,
-  runtime: sql<string>`coalesce(${schema.agentEndpoints.runtime}, ${schema.agentSessions.runtime}, 'claude')`,
+  runtime: sql<string>`coalesce(${schema.agentSessions.runtime}, ${schema.agentEndpoints.runtime}, 'claude')`,
   permissionProfile: schema.agentSessions.permissionProfile,
   parentSessionId: schema.agentSessions.parentSessionId,
   status: schema.agentSessions.status,
@@ -1011,7 +1015,7 @@ agentSessionRoutes.get('/:id/jsonl-files', async (c) => {
   const row = db
     .select({
       claudeSessionId: schema.agentSessions.claudeSessionId,
-      runtime: sql<string>`coalesce(${schema.agentEndpoints.runtime}, ${schema.agentSessions.runtime}, 'claude')`,
+      runtime: sql<string>`coalesce(${schema.agentSessions.runtime}, ${schema.agentEndpoints.runtime}, 'claude')`,
       status: schema.agentSessions.status,
       cwd: schema.agentSessions.cwd,
       ownerUserId: schema.agentSessions.ownerUserId,
@@ -1208,7 +1212,7 @@ const handleJsonlRequest = async (c: Context, params: JsonlRequestParams) => {
       status: schema.agentSessions.status,
       ownerUserId: schema.agentSessions.ownerUserId,
       orgId: schema.agentSessions.orgId,
-      runtime: sql<string>`coalesce(${schema.agentEndpoints.runtime}, ${schema.agentSessions.runtime}, 'claude')`,
+      runtime: sql<string>`coalesce(${schema.agentSessions.runtime}, ${schema.agentEndpoints.runtime}, 'claude')`,
       startedAt: schema.agentSessions.startedAt,
       launcherId: schema.agentSessions.launcherId,
       appProjectDir: schema.applications.projectDir,
@@ -1461,7 +1465,7 @@ agentSessionRoutes.get('/:id/jsonl-image/:uuid/:imgIndex', async (c) => {
       status: schema.agentSessions.status,
       ownerUserId: schema.agentSessions.ownerUserId,
       orgId: schema.agentSessions.orgId,
-      runtime: sql<string>`coalesce(${schema.agentEndpoints.runtime}, ${schema.agentSessions.runtime}, 'claude')`,
+      runtime: sql<string>`coalesce(${schema.agentSessions.runtime}, ${schema.agentEndpoints.runtime}, 'claude')`,
       startedAt: schema.agentSessions.startedAt,
       appProjectDir: schema.applications.projectDir,
     })
@@ -1530,7 +1534,7 @@ agentSessionRoutes.post('/:id/tail-jsonl', async (c) => {
       status: schema.agentSessions.status,
       ownerUserId: schema.agentSessions.ownerUserId,
       orgId: schema.agentSessions.orgId,
-      runtime: sql<string>`coalesce(${schema.agentEndpoints.runtime}, ${schema.agentSessions.runtime}, 'claude')`,
+      runtime: sql<string>`coalesce(${schema.agentSessions.runtime}, ${schema.agentEndpoints.runtime}, 'claude')`,
       startedAt: schema.agentSessions.startedAt,
       appProjectDir: schema.applications.projectDir,
     })
@@ -1630,7 +1634,7 @@ agentSessionRoutes.get('/:id/export-context', async (c) => {
     return c.json({ error: 'Missing claudeSessionId' }, 400);
   }
 
-  const effectiveRuntime = row.endpointRuntime || row.session.runtime;
+  const effectiveRuntime = row.session.runtime || row.endpointRuntime;
   const jsonlPath = resolveJsonlPath(row.appProjectDir, row.session.cwd, claudeSessionId, effectiveRuntime, row.session.startedAt);
   if (!jsonlPath || !existsSync(jsonlPath)) {
     return c.json({ error: 'JSONL file not found' }, 404);
