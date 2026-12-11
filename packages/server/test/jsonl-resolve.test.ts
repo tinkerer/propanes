@@ -191,3 +191,32 @@ test('readJsonlUnitsDelta pages a large backlog and caps the snapshot per file c
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('cached transcript lookups still find files created after a miss', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'propanes-jsonl-cache-'));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-11T12:00:00.000Z') });
+  try {
+    // Claude: a transcript under an unexpected project folder appears after a lookup missed.
+    const sessionId = '99999999-2222-3333-4444-555555555555';
+    const elsewhere = computeJsonlPath('/data/elsewhere', sessionId, home);
+    mkdirSync(dirname(elsewhere), { recursive: true });
+    const expected = computeJsonlPath('/srv/app', sessionId, home);
+    assert.equal(resolveSessionJsonlPath('/srv/app', '/srv/app', 'claude', sessionId, null, 'exited', home), expected);
+    writeFileSync(elsewhere, '{"type":"user"}\n');
+    t.mock.timers.tick(1_500);
+    assert.equal(resolveSessionJsonlPath('/srv/app', '/srv/app', 'claude', sessionId, null, 'exited', home), elsewhere);
+
+    // Codex: a rollout looked up by thread id appears after a lookup missed.
+    const id = '01a16556-a9cd-7ee0-964b-39721bbec16c';
+    const day = join(home, '.codex', 'sessions', '2026', '12', '11');
+    mkdirSync(day, { recursive: true });
+    assert.equal(computeCodexJsonlPath(null, id, null, false, home), null);
+    const rollout = join(day, `rollout-2026-12-11T12-00-00-${id}.jsonl`);
+    writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { cwd: '/srv/app', timestamp: '2026-12-11T12:00:00.000Z' } }) + '\n');
+    t.mock.timers.tick(1_500);
+    assert.equal(computeCodexJsonlPath(null, id, null, false, home), rollout);
+  } finally {
+    t.mock.timers.reset();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

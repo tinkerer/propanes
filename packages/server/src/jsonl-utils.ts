@@ -51,15 +51,8 @@ export function resolveSessionJsonlPath(
   // while Claude keeps writing under the directory where it originally
   // started. The UUID filename is exact, so scan the shallow projects folder
   // as a final fallback (especially important for long-lived remote sessions).
-  const projectsRoot = join(homeDir, '.claude', 'projects');
-  if (existsSync(projectsRoot)) {
-    try {
-      for (const entry of readdirSync(projectsRoot)) {
-        const candidate = join(projectsRoot, entry, `${claudeSessionId}.jsonl`);
-        if (existsSync(candidate)) return candidate;
-      }
-    } catch { /* unreadable home — retain the expected primary below */ }
-  }
+  const found = lookupIndexed(claudeTranscriptIndexes, join(homeDir, '.claude', 'projects'), buildClaudeTranscriptIndex, `${claudeSessionId}.jsonl`);
+  if (found) return found;
   // Preserve the meaningful expected path while the CLI is still creating it.
   return primary;
 }
@@ -151,31 +144,21 @@ export function resolveCodexResumeId(
 }
 
 function findRolloutByCodexId(codexRoot: string, sessionId: string): string | null {
-  // Scan year/month/day directories. Bounded by ~3 years of history; in
-  // practice the file is in the past few days so we walk newest-first.
-  try {
-    const years = readdirSync(codexRoot).filter(d => /^\d{4}$/.test(d)).sort().reverse();
-    for (const year of years) {
-      const yearDir = join(codexRoot, year);
-      const months = readdirSync(yearDir).filter(d => /^\d{2}$/.test(d)).sort().reverse();
-      for (const month of months) {
-        const monthDir = join(yearDir, month);
-        const days = readdirSync(monthDir).filter(d => /^\d{2}$/.test(d)).sort().reverse();
-        for (const day of days) {
-          const dayDir = join(monthDir, day);
-          const files = readdirSync(dayDir);
-          const match = files.find(f => f.endsWith(`${sessionId}.jsonl`));
-          if (match) return join(dayDir, match);
-        }
-      }
-    }
-  } catch { /* ignore */ }
+  // Rollout filenames embed the thread UUID; the index maps the filename
+  // suffix `<id>.jsonl` to its path.
+  const key = ROLLOUT_ID_RE.test(`-${sessionId}.jsonl`) ? `${sessionId.toLowerCase()}.jsonl` : null;
+  if (key) return lookupIndexed(codexRolloutIndexes, codexRoot, buildCodexRolloutIndex, key);
+  // A non-UUID id can only match a filename suffix; scan the indexed names.
+  const index = getIndex(codexRolloutIndexes, codexRoot, buildCodexRolloutIndex, false);
+  for (const [, path] of index.byName) {
+    if (path.endsWith(`${sessionId}.jsonl`)) return path;
+  }
   return null;
 }
 
 // Read just the first line of a file. Codex rollout session_meta lines can
 // be >10KB, so we can't rely on a small fixed buffer.
-function readFirstLine(filePath: string): string | null {
+function readFirstLineChecked(filePath: string): { line: string | null; complete: boolean } {
   const fd = openSync(filePath, 'r');
   try {
     const chunk = Buffer.alloc(8192);
@@ -183,14 +166,14 @@ function readFirstLine(filePath: string): string | null {
     let acc = '';
     while (true) {
       const n = readSync(fd, chunk, 0, chunk.length, offset);
-      if (n <= 0) return acc || null;
+      if (n <= 0) return { line: acc || null, complete: false };
       const str = chunk.toString('utf-8', 0, n);
       const nl = str.indexOf('\n');
-      if (nl >= 0) return acc + str.slice(0, nl);
+      if (nl >= 0) return { line: acc + str.slice(0, nl), complete: true };
       acc += str;
       offset += n;
       // Bounded: a rollout first line is tens of KB at most; stop well before OOM.
-      if (acc.length > 1024 * 1024) return acc;
+      if (acc.length > 1024 * 1024) return { line: acc, complete: true };
     }
   } finally {
     closeSync(fd);
@@ -205,6 +188,35 @@ function findRolloutByCwd(codexRoot: string, cwd: string, startedAt?: string | n
   const targetTs = isNaN(startTs) ? Date.now() : startTs;
   candidates.sort((a, b) => Math.abs(a.mtime - targetTs) - Math.abs(b.mtime - targetTs));
   return candidates[0].path;
+}
+
+/** A rollout's session_meta line is written once when codex starts and never
+ * rewritten, so its cwd/timestamp is cached per path. Session-list builds
+ * resolve every Codex row every few seconds; re-reading each candidate's first
+ * line (often >10 KB) on every pass kept the event loop busy. */
+const rolloutMetaCache = new Map<string, { cwd: string | null; ts: number } | null>();
+
+function readRolloutMeta(filePath: string): { cwd: string | null; ts: number } | null {
+  if (rolloutMetaCache.has(filePath)) return rolloutMetaCache.get(filePath)!;
+  let meta: { cwd: string | null; ts: number } | null = null;
+  try {
+    const { line, complete } = readFirstLineChecked(filePath);
+    // Codex may still be writing the first line; retry on the next lookup.
+    if (!line || !complete) return null;
+    const obj = JSON.parse(line);
+    if (obj?.type === 'session_meta') {
+      const ts = Date.parse(obj?.payload?.timestamp || obj?.timestamp || '');
+      meta = {
+        cwd: typeof obj?.payload?.cwd === 'string' ? obj.payload.cwd : null,
+        ts: isNaN(ts) ? statSync(filePath).mtimeMs : ts,
+      };
+    }
+  } catch {
+    return null; // unreadable or mid-write: do not cache
+  }
+  if (rolloutMetaCache.size > 20_000) rolloutMetaCache.clear();
+  rolloutMetaCache.set(filePath, meta);
+  return meta;
 }
 
 /** Clock slack between the session row's startedAt and codex's session_meta timestamp. */
@@ -234,24 +246,15 @@ function findRolloutsByCwd(codexRoot: string, cwd: string, startedAt?: string | 
     if (seenDays.has(dayKey)) continue;
     seenDays.add(dayKey);
     const dayDir = join(codexRoot, yyyy, mm, dd);
-    if (!existsSync(dayDir)) continue;
-    let entries: string[] = [];
-    try { entries = readdirSync(dayDir); } catch { continue; }
+    const entries = readdirCached(dayDir);
+    if (!entries) continue;
     for (const file of entries) {
       if (!file.startsWith('rollout-') || !file.endsWith('.jsonl')) continue;
       const filePath = join(dayDir, file);
-      try {
-        const firstLine = readFirstLine(filePath);
-        if (!firstLine) continue;
-        const obj = JSON.parse(firstLine);
-        if (obj?.type !== 'session_meta') continue;
-        const fileCwd = obj?.payload?.cwd;
-        if (fileCwd !== cwd) continue;
-        const ts = Date.parse(obj?.payload?.timestamp || obj?.timestamp || '');
-        const mtime = isNaN(ts) ? statSync(filePath).mtimeMs : ts;
-        if (mtime < earliest) continue;
-        candidates.push({ path: filePath, mtime });
-      } catch { /* skip unreadable */ }
+      const meta = readRolloutMeta(filePath);
+      if (!meta || meta.cwd !== cwd) continue;
+      if (meta.ts < earliest) continue;
+      candidates.push({ path: filePath, mtime: meta.ts });
     }
   }
 
@@ -999,4 +1002,106 @@ function collectSubagentFiles(
       content: readFileSync(join(subagentDir, file), 'utf-8'),
     });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Transcript lookup caches
+//
+// The admin session list resolves a transcript path for every session row
+// every few seconds. Done naively that is a synchronous walk of every
+// ~/.codex/sessions day directory per Codex row and an existsSync per
+// ~/.claude/projects folder per Claude row whose transcript is not where we
+// expect, which pinned the server's event loop and made PTY typing lag.
+//
+// Directory listings are cached and revalidated by the directory's mtime (one
+// stat instead of a readdir). A listing whose mtime is very recent is not
+// trusted, because a file created within the same timestamp tick would not
+// change it. Filename indexes (name -> path) are rebuilt from those listings at
+// most once per INDEX_TTL_MS, or immediately on a miss when the index is older
+// than that, so a new transcript is found by the next lookup after the TTL.
+// ---------------------------------------------------------------------------
+
+const RECENT_MTIME_MS = 2_000;
+const INDEX_TTL_MS = 1_000;
+const dirCache = new Map<string, { mtimeMs: number; entries: string[] }>();
+
+function readdirCached(dir: string): string[] | null {
+  let mtimeMs: number;
+  try {
+    const st = statSync(dir);
+    if (!st.isDirectory()) return null;
+    mtimeMs = st.mtimeMs;
+  } catch {
+    dirCache.delete(dir);
+    return null;
+  }
+  const hit = dirCache.get(dir);
+  if (hit && hit.mtimeMs === mtimeMs) return hit.entries;
+  let entries: string[];
+  try { entries = readdirSync(dir); } catch { return null; }
+  if (Date.now() - mtimeMs > RECENT_MTIME_MS) {
+    if (dirCache.size > 10_000) dirCache.clear();
+    dirCache.set(dir, { mtimeMs, entries });
+  } else {
+    dirCache.delete(dir);
+  }
+  return entries;
+}
+
+interface NameIndex { builtAt: number; byName: Map<string, string> }
+type IndexBuilder = (root: string) => Map<string, string>;
+const claudeTranscriptIndexes = new Map<string, NameIndex>();
+const codexRolloutIndexes = new Map<string, NameIndex>();
+
+function getIndex(indexes: Map<string, NameIndex>, root: string, build: IndexBuilder, forceIfStale: boolean): NameIndex {
+  const now = Date.now();
+  let index = indexes.get(root);
+  if (!index || (forceIfStale && now - index.builtAt >= INDEX_TTL_MS) || now - index.builtAt >= INDEX_TTL_MS * 30) {
+    index = { builtAt: now, byName: build(root) };
+    if (indexes.size > 100) indexes.clear();
+    indexes.set(root, index);
+  }
+  return index;
+}
+
+function lookupIndexed(indexes: Map<string, NameIndex>, root: string, build: IndexBuilder, name: string): string | null {
+  let index = getIndex(indexes, root, build, false);
+  let path = index.byName.get(name);
+  if (path && existsSync(path)) return path;
+  // Miss (or the file moved): rebuild once the index is older than the TTL.
+  index = getIndex(indexes, root, build, true);
+  path = index.byName.get(name);
+  return path && existsSync(path) ? path : null;
+}
+
+function buildClaudeTranscriptIndex(projectsRoot: string): Map<string, string> {
+  const byName = new Map<string, string>();
+  for (const project of readdirCached(projectsRoot) ?? []) {
+    const projectDir = join(projectsRoot, project);
+    for (const file of readdirCached(projectDir) ?? []) {
+      if (file.endsWith('.jsonl') && !byName.has(file)) byName.set(file, join(projectDir, file));
+    }
+  }
+  return byName;
+}
+
+function buildCodexRolloutIndex(codexRoot: string): Map<string, string> {
+  const byName = new Map<string, string>();
+  const numeric = (dir: string, re: RegExp) => (readdirCached(dir) ?? []).filter(d => re.test(d)).sort().reverse();
+  // Newest first, so the most recent rollout wins a (theoretical) id collision.
+  for (const year of numeric(codexRoot, /^\d{4}$/)) {
+    const yearDir = join(codexRoot, year);
+    for (const month of numeric(yearDir, /^\d{2}$/)) {
+      const monthDir = join(yearDir, month);
+      for (const day of numeric(monthDir, /^\d{2}$/)) {
+        const dayDir = join(monthDir, day);
+        for (const file of readdirCached(dayDir) ?? []) {
+          const m = ROLLOUT_ID_RE.exec(file);
+          const key = m ? `${m[1].toLowerCase()}.jsonl` : file;
+          if (!byName.has(key)) byName.set(key, join(dayDir, file));
+        }
+      }
+    }
+  }
+  return byName;
 }
