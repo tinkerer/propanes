@@ -1265,7 +1265,8 @@ const handleJsonlRequest = async (c: Context, params: JsonlRequestParams) => {
         files,
         ...(result.more ? { more: true } : {}),
         ...(result.skippedBytes > 0 ? { skippedBytes: result.skippedBytes } : {}),
-        ...(result.historyCursor ? { historyCursor: result.historyCursor, earlierBytes: result.earlierBytes || 0 } : {}),
+        ...(result.earlierBytes != null ? { earlierBytes: result.earlierBytes } : {}),
+        ...(result.historyCursor ? { historyCursor: result.historyCursor } : {}),
       });
     } catch (err: any) {
       return c.json({ error: err?.message || 'Remote launcher unavailable' }, 502);
@@ -1393,7 +1394,8 @@ const handleJsonlRequest = async (c: Context, params: JsonlRequestParams) => {
       files,
       ...(delta.more ? { more: true } : {}),
       ...(delta.skippedBytes > 0 ? { skippedBytes: delta.skippedBytes } : {}),
-      ...(history?.cursor ? { historyCursor: history.cursor, earlierBytes: history.remainingBytes } : {}),
+      ...(history ? { earlierBytes: history.remainingBytes } : {}),
+      ...(history?.cursor ? { historyCursor: history.cursor } : {}),
     });
   }
 

@@ -698,7 +698,8 @@ function handleReadSessionJsonl(msg: ReadSessionJsonl): void {
         })),
       ...(delta.more ? { more: true } : {}),
       ...(delta.skippedBytes > 0 ? { skippedBytes: delta.skippedBytes } : {}),
-      ...(history?.cursor ? { historyCursor: history.cursor, earlierBytes: history.remainingBytes } : {}),
+      ...(history ? { earlierBytes: history.remainingBytes } : {}),
+      ...(history?.cursor ? { historyCursor: history.cursor } : {}),
     };
     sendToServer(response);
   } catch (err: any) {
