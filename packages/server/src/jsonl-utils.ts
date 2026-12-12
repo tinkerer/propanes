@@ -641,16 +641,22 @@ export function jsonlLineIsServed(line: string, isCodex: boolean): boolean {
   }
 }
 
-/** Keep only the last `tailN` served lines of a snapshot (merge order,
- *  trimming from the front), cutting the raw chunk text at a line start and
+/** Keep up to `tailN` served lines of a snapshot, cutting the raw chunk text at a line start and
  *  moving `floorOffsets` up to match so the dropped lines remain loadable as
  *  earlier history. `skippedBytes` grows by the bytes dropped. */
 export function trimJsonlDeltaTail(delta: JsonlUnitsDelta, tailN: number, isCodex: boolean): void {
   if (!delta.reset || tailN <= 0) return;
   const floor = { ...(delta.floorOffsets || {}) };
   let remaining = tailN;
-  for (let i = delta.chunks.length - 1; i >= 0; i--) {
-    const ch = delta.chunks[i];
+  // Subagent files follow their parent in merge order. Give the conversation
+  // first claim on the tail so a busy subagent cannot consume the whole
+  // mobile snapshot. Trim by reference to preserve the original delivery order.
+  const prioritized = [
+    ...delta.chunks.filter(ch => ch.unit.subagentId),
+    ...delta.chunks.filter(ch => !ch.unit.subagentId),
+  ];
+  for (let i = prioritized.length - 1; i >= 0; i--) {
+    const ch = prioritized[i];
     if (remaining <= 0) {
       const end = delta.newOffsets[ch.unit.key] ?? ch.from + Buffer.byteLength(ch.text);
       delta.skippedBytes += end - ch.from;
