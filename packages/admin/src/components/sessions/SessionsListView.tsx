@@ -117,6 +117,33 @@ function clearQdpState() {
   quickDispatchInitialType.value = null;
   try { localStorage.removeItem(QDP_STATE_KEY); } catch {}
 }
+// An expired login unmounts the popup mid-prompt. Its draft is safe in
+// localStorage, but under an app key the operator may not think to reopen, so
+// remember that it was open and put it back once they are logged in again.
+const QDP_RESUME_KEY = 'pw-qdp-resume';
+window.addEventListener('pw-admin-401', () => {
+  if (quickDispatchAppKey.value == null) return;
+  try {
+    sessionStorage.setItem(QDP_RESUME_KEY, JSON.stringify({
+      appKey: quickDispatchAppKey.value,
+      dispatchType: quickDispatchInitialType.value,
+    }));
+  } catch { /* best-effort */ }
+  quickDispatchAppKey.value = null;
+});
+function resumeQuickDispatch(instanceId: number) {
+  let saved: { appKey?: unknown; dispatchType?: DispatchType | null } | null = null;
+  try {
+    const raw = sessionStorage.getItem(QDP_RESUME_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(QDP_RESUME_KEY);
+    saved = JSON.parse(raw);
+  } catch { return; }
+  if (!saved || typeof saved.appKey !== 'string') return;
+  quickDispatchInitialType.value = saved.dispatchType ?? null;
+  quickDispatchOwner.value = instanceId;
+  quickDispatchAppKey.value = saved.appKey;
+}
 const renamingSessionId = signal<string | null>(null);
 const renameValue = signal<string>('');
 const renameSaving = signal(false);
@@ -191,6 +218,7 @@ export function SessionsListView({ machineId = null, machineName = null, appId =
   const qdpInstanceRef = useRef(0);
   if (!qdpInstanceRef.current) qdpInstanceRef.current = ++qdpInstanceSeq;
   const qdpInstanceId = qdpInstanceRef.current;
+  useEffect(() => { resumeQuickDispatch(qdpInstanceId); }, []);
   const sessions = allSessions.value.filter((s: any) => {
     const machineMatches = !machineId && !machineName
       ? true
