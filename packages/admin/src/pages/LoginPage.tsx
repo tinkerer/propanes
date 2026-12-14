@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { api } from '../lib/api.js';
-import { setToken, navigate, isEmbedded, loadCurrentUser } from '../lib/state.js';
+import { setToken, navigate, isEmbedded, loadCurrentUser, takeAuthReturnRoute } from '../lib/state.js';
 import { serverPath } from '../lib/base-path.js';
 
 const username = signal('');
@@ -26,7 +26,8 @@ export function LoginPage() {
       if (uname && !isEmbedded.value) {
         window.history.replaceState(null, '', serverPath('/' + encodeURIComponent(uname)));
       }
-      navigate('/');
+      // An expired login returns to the page it interrupted.
+      navigate(takeAuthReturnRoute() || '/');
     } catch (err: any) {
       error.value = err.message || 'Login failed';
     } finally {

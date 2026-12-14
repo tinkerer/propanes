@@ -44,10 +44,30 @@ export const canMoveToSlack = computed(() => isGlobalAdminUser.value || !!curren
 // api.ts dispatches `pw-admin-401` on any 401 response. Flip the signal here
 // so the App shell re-renders LoginPage immediately (no manual refresh).
 window.addEventListener('pw-admin-401', () => {
+  rememberAuthReturnRoute();
   isAuthenticated.value = false;
   currentUser.value = null;
   localStorage.removeItem('pw-selected-app-id');
 });
+// Where the operator was when their login expired. The 401 paths fire the
+// event before they rewrite the hash to #/login, so the route is still
+// readable here. sessionStorage keeps it per-tab and across a full-page login.
+const AUTH_RETURN_KEY = 'pw-auth-return-route';
+function rememberAuthReturnRoute() {
+  const route = window.location.hash.slice(1);
+  if (!route || route === '/' || route.startsWith('/login')) return;
+  try { sessionStorage.setItem(AUTH_RETURN_KEY, route); } catch { /* best-effort */ }
+}
+/** Route to reopen after logging back in; null when the logout was deliberate. */
+export function takeAuthReturnRoute(): string | null {
+  try {
+    const route = sessionStorage.getItem(AUTH_RETURN_KEY);
+    sessionStorage.removeItem(AUTH_RETURN_KEY);
+    return route && route.startsWith('/') ? route : null;
+  } catch {
+    return null;
+  }
+}
 export const currentRoute = signal(window.location.hash.slice(1) || '/');
 bindRouteSignal(currentRoute);
 
@@ -234,6 +254,7 @@ export function setToken(token: string, user?: any) {
 }
 
 export function clearToken() {
+  try { sessionStorage.removeItem(AUTH_RETURN_KEY); } catch { /* best-effort */ }
   localStorage.removeItem('pw-admin-token');
   localStorage.removeItem('pw-selected-app-id');
   currentUser.value = null;

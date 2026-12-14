@@ -86,6 +86,7 @@ All dispatch actions call `api.dispatch({ feedbackId, agentEndpointId, instructi
 2. **Quick Launch prompt drafts** (`QuickDispatchPopup.tsx`, `UnifiedComposer.tsx`):
    - Prompt edits are saved in localStorage for the selected app. Escape and click-away preserve the draft for reopening.
    - Clear the submitted draft only after the feedback API confirms creation with a ticket ID. If creation fails, keep the prompt available for retry.
+   - A login that expires while the popup is open (any 401, including the submit itself) records the open popup in sessionStorage (`pw-qdp-resume`, `SessionsListView.tsx`) and the interrupted route (`pw-auth-return-route`, `lib/state.ts`). After logging back in the operator lands on that route with the popup reopened on the same app, so the kept draft is in front of them rather than waiting under an app key they have to find.
    - If launching fails after ticket creation, show a link to the saved ticket so the operator can continue there.
 
 3. **Image uploads in QuickDispatchPopup**:
