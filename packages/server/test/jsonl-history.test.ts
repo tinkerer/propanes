@@ -128,3 +128,28 @@ test('history cursors drop exhausted and subagent files and reject garbage', () 
   assert.deepEqual(decodeJsonlHistoryCursor(state.cursor!), { b: 12 });
   assert.equal(decodeJsonlHistoryCursor('not-a-cursor'), null);
 });
+
+test('mobile tail prioritizes conversation lines and pages back without gaps', () => withDir((dir) => {
+  const main = join(dir, 'main.jsonl');
+  const sub = join(dir, 'sub.jsonl');
+  writeFileSync(main, lines('m', 0, 4));
+  writeFileSync(sub, lines('s', 0, 10));
+  const units = [
+    { key: 'main', path: main },
+    { key: 'sub', path: sub, subagentId: 's' },
+  ];
+  const snap = readJsonlUnitsDelta(units, null, { consumePartial: true });
+  trimJsonlDeltaTail(snap, 2, false);
+  assert.deepEqual(snap.chunks.map(c => c.text), [lines('m', 2, 4)]);
+  const history = jsonlHistoryState(units, snap.floorOffsets);
+  assert.equal(history.remainingBytes, 14);
+  const page = readJsonlHistoryChunk(units, decodeJsonlHistoryCursor(history.cursor!)!, 14);
+  assert.deepEqual(page.chunks.map(c => c.text), [lines('m', 0, 2)]);
+  assert.equal(page.cursor, null);
+
+  // Spare tail capacity still includes inline tools, in original merge order.
+  const larger = readJsonlUnitsDelta(units, null, { consumePartial: true });
+  trimJsonlDeltaTail(larger, 6, false);
+  assert.deepEqual(larger.chunks.map(c => c.text), [lines('m', 0, 4), lines('s', 8, 10)]);
+  assert.equal(jsonlHistoryState(units, larger.floorOffsets).remainingBytes, 0);
+}));

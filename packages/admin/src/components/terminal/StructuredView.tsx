@@ -193,10 +193,9 @@ export function StructuredView({ sessionId, chat }: Props) {
   // collapsibles, not counted toward the main window).
   useEffect(() => {
     const total = messages.filter((m) => !m.subagentId).length;
-    setShownCount((prev) => {
-      if (prev > initialWindow) return Math.min(prev, total);
-      return Math.min(initialWindow, total);
-    });
+    // Keep a full window available even if the snapshot parsed no messages.
+    // A zero count would make slice(-0) render the entire first history page.
+    setShownCount((prev) => Math.max(initialWindow, Math.min(prev, total)));
   }, [messages, initialWindow]);
 
   function loadMoreEarlier() {
@@ -270,7 +269,7 @@ export function StructuredView({ sessionId, chat }: Props) {
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [shownCount, messages, loadingEarlier, hiddenMsgCount, canFetchHistory]);
+  }, [shownCount, messages, loadingEarlier, hiddenMsgCount, canFetchHistory, loadEarlier]);
 
   // Build the windowed message list for ConversationView: the visible slice
   // of main messages plus all subagent messages (ConversationView partitions
@@ -353,7 +352,7 @@ export function StructuredView({ sessionId, chat }: Props) {
           Earlier history not loaded ({formatSkippedBytes(skippedBytes)} of older transcript skipped)
         </div>
       )}
-      {messages.length === 0 && (
+      {messages.length === 0 && !hasEarlier && (
         <div class="sm-empty">No messages yet</div>
       )}
       <ConversationView

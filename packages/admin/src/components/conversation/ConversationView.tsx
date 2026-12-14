@@ -415,7 +415,7 @@ export function ConversationView({
     />
   );
 
-  if (messages.length === 0) {
+  if (messages.length === 0 && !scrollBodyTop) {
     return (
       <div class="conversation-view conversation-view-empty" style={{ display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
         <div class="cv-empty">No messages yet</div>

@@ -213,7 +213,9 @@ export function useTranscriptStream(
             historyInFlight.current = false;
             setLoadingEarlier(false);
             setEarlierError(null);
-            setSkippedBytes(delta.skippedBytes || 0);
+            // Only legacy snapshots lack conversation paging metadata.
+            // skippedBytes also counts subagents and never shrinks as we page.
+            setSkippedBytes(delta.historyCursor || delta.earlierBytes != null ? 0 : delta.skippedBytes || 0);
             setHistoryCursor(delta.historyCursor || null);
             setEarlierBytes(delta.historyCursor ? delta.earlierBytes || 0 : 0);
           }
@@ -270,6 +272,7 @@ export function useTranscriptStream(
       historyBytes: isMobile.value ? HISTORY_PAGE_BYTES_MOBILE : HISTORY_PAGE_BYTES_DESKTOP,
     }).then((page) => {
       if (gen !== generation.current) return;
+      if (page.pending) throw new Error('Transcript temporarily unavailable');
       if (page.files.length > 0) setMessages(accumulator.current.prepend(runtime, page.order, page.files));
       setEarlierBytes(page.historyCursor ? page.earlierBytes || 0 : 0);
       setHistoryCursor(page.historyCursor || null);
