@@ -196,6 +196,7 @@ applicationRoutes.post('/onboard-assist', async (c) => {
     type: 'request',
     status: 'dispatched',
     title: `[Onboard] ${request.trim().slice(0, 80)}`,
+    isSetup: true,
     description: request.trim(),
     appId: adminApp?.id || null,
     dispatchedTo: agentRow.name,

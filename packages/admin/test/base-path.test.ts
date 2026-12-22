@@ -16,6 +16,7 @@ test('does not treat vanity workspace paths as admin mounts', () => {
 
 test('does not browse files for the synthetic CoS workspace', () => {
   assert.equal(browsableAppId('__cos__'), null);
+  assert.equal(browsableAppId('__setup__'), null);
   assert.equal(browsableAppId(null), null);
   assert.equal(browsableAppId('real-app'), 'real-app');
 });

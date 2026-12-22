@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import { api } from '../../lib/api.js';
+import { realAppId } from '../../lib/setup-app.js';
 import { META_WIGGUM_TEMPLATE, FAFO_ASSISTANT_TEMPLATE, STRUCTURED_MODE_TEMPLATE } from '../../lib/agent-constants.js';
 import { agentSortCmp, isDispatchableAgent, pickYoloAgent, pickerAgents, resolvePickerAgentId, formatPickerOption } from '../../lib/agent-matrix.js';
 import { openSession, loadAllSessions, ensureAgentsLoaded } from '../../lib/sessions.js';
@@ -142,7 +143,7 @@ export function QuickDispatchPopup({ appKey, appName, onClose, onSubmitClose, in
   const resizing = useRef<{ startX: number; startY: number; origX: number; origW: number; origH: number } | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
-  const appId = appKey === '__unlinked__' ? '' : appKey;
+  const appId = realAppId(appKey) ?? '';
   const agentOptions = useMemo(() => pickerAgents(agents, appId), [agents, appId]);
 
   useEffect(() => {

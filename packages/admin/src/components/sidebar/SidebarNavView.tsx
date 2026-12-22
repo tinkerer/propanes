@@ -12,6 +12,7 @@ import { subscribeAdmin } from '../../lib/admin-ws.js';
 import { sidebarCollapsed, sidebarAnimating, toggleSidebar, sidebarWidth, openSettingsPanel, openPageView } from '../../lib/sessions.js';
 import { loadChannelThreads } from '../../pages/ChannelPage.js';
 import { Tooltip } from '../ui/Tooltip.js';
+import { SETUP_APP_ID, SETUP_APP_NAME } from '../../lib/setup-app.js';
 import { alphaFeaturesEnabled } from '../../lib/settings.js';
 import { NavIcon, type NavIconName } from '../ui/NavIcon.js';
 
@@ -182,6 +183,11 @@ function ChannelSubsection({ appId, route }: { appId: string; route: string }) {
   );
 }
 
+function openSetupSessions() {
+  navigate(`/app/${SETUP_APP_ID}/sessions`);
+  openPageView('view:sessions-page');
+}
+
 export function SidebarNavView() {
   const route = currentRoute.value;
   const collapsed = sidebarCollapsed.value;
@@ -257,6 +263,31 @@ export function SidebarNavView() {
             >+</button>
           </div>
         )}
+        <div>
+          <a
+            href={`#/app/${SETUP_APP_ID}/sessions`}
+            class={`sidebar-app-item ${selAppId === SETUP_APP_ID ? 'active' : ''}`}
+            onClick={(e) => { e.preventDefault(); openSetupSessions(); }}
+            title={collapsed ? SETUP_APP_NAME : undefined}
+          >
+            <span class="nav-icon"><NavIcon name="infrastructure" /></span>
+            <span class="nav-label">{SETUP_APP_NAME}</span>
+          </a>
+          {selAppId === SETUP_APP_ID && !collapsed && (
+            <div class="sidebar-subnav">
+              <a
+                href={`#/app/${SETUP_APP_ID}/sessions`}
+                class={route === `/app/${SETUP_APP_ID}/sessions` ? 'active' : ''}
+                onClick={(e) => { e.preventDefault(); openSetupSessions(); }}
+              >
+                <NavIcon name="sessions" /> Sessions
+              </a>
+              <button type="button" onClick={() => { addAppModalOpen.value = true; }}>
+                <NavIcon name="plus" /> New app
+              </button>
+            </div>
+          )}
+        </div>
         {[...ownApps, ...memberApps].map((app) => {
           const isSelected = selAppId === app.id;
           return (

@@ -645,7 +645,8 @@ body {
   padding-left: 24px;
 }
 
-.sidebar-subnav a {
+.sidebar-subnav a,
+.sidebar-subnav > button {
   display: block;
   padding: 6px 16px;
   color: var(--pw-sidebar-text);
@@ -656,7 +657,17 @@ body {
   margin: 1px 8px 1px 0;
 }
 
+/* Actions listed among the links: drop the native button look. */
+.sidebar-subnav > button {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .sidebar-subnav a:hover,
+.sidebar-subnav > button:hover,
 .sidebar-subnav a.active {
   background: var(--pw-sidebar-active);
   color: var(--pw-sidebar-text-bright);

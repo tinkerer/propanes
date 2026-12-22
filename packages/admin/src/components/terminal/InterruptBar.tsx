@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { resumeSession, allSessions, exitedSessions, lastResumeError } from '../../lib/sessions.js';
 import { api } from '../../lib/api.js';
+import { realAppId } from '../../lib/setup-app.js';
 import { formatConsoleEntries } from '../../lib/console-buffer.js';
 import { UnifiedComposer, type UnifiedComposerData } from '../feedback/UnifiedComposer.js';
 
@@ -65,7 +66,7 @@ export function InterruptBar({ sessionId, permissionProfile }: Props) {
     if (allImageBlobs.length > 0) {
       const uploaded = await api.uploadScreenshots(allImageBlobs, {
         sessionId,
-        appId: sess?.appId || undefined,
+        appId: realAppId(sess?.appId),
         sourceUrl: typeof window !== 'undefined' ? window.location.href : undefined,
       });
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -176,7 +177,7 @@ export function InterruptBar({ sessionId, permissionProfile }: Props) {
       submitAriaLabel={mode === 'interrupt' ? 'Interrupt' : 'Resume'}
       requireExplicitSubmit
       draftKey={`interrupt:${sessionId}`}
-      uploadMeta={{ sessionId, appId: sess?.appId || undefined }}
+      uploadMeta={{ sessionId, appId: realAppId(sess?.appId) }}
       error={error}
       onSubmit={handleSubmit}
     />

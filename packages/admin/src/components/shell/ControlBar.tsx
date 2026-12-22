@@ -1,5 +1,6 @@
 import { useState, useRef, useMemo } from 'preact/hooks';
 import { selectedAppId, applications, navigate, addAppModalOpen, openSpotlight, isAdminUser, appLabel } from '../../lib/state.js';
+import { builtinAppName } from '../../lib/setup-app.js';
 import { api } from '../../lib/api.js';
 import {
   focusOrDockSession,
@@ -95,7 +96,7 @@ export function ControlBar() {
         onClick={() => setAppDropdown(!appDropdown)}
       >
         <span class="control-bar-icon"><NavIcon name="app" /></span>
-        {appLabel(app) || 'Select App'}
+        {appLabel(app) || (appId && builtinAppName(appId)) || 'Select App'}
         <span class="control-bar-caret">{'\u25BE'}</span>
       </button>
       {appDropdown && (

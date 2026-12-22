@@ -322,6 +322,11 @@ export function runMigrations() {
     // etc. instead of needing a separate app per package.
     `ALTER TABLE applications ADD COLUMN sub_apps TEXT NOT NULL DEFAULT '[]'`,
     `ALTER TABLE feedback_items ADD COLUMN sub_app TEXT`,
+    // The backfill shares the ALTER's exec on purpose: once the column exists
+    // the ALTER throws, so titles are only ever consulted for older rows.
+    `ALTER TABLE feedback_items ADD COLUMN is_setup INTEGER NOT NULL DEFAULT 0;
+     UPDATE feedback_items SET is_setup = 1
+      WHERE type = 'request' AND (title LIKE '[Onboard] %' OR title LIKE '[Admin Assist] %')`,
     `ALTER TABLE feedback_items ADD COLUMN owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL`,
     `ALTER TABLE feedback_items ADD COLUMN org_id TEXT REFERENCES orgs(id) ON DELETE SET NULL`,
     `CREATE INDEX IF NOT EXISTS idx_feedback_owner ON feedback_items(owner_user_id, created_at)`,

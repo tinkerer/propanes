@@ -9,6 +9,7 @@ import { api } from './api.js';
 import { subscribeAdmin } from './admin-ws.js';
 import { autoNavigateToFeedback, autoJumpWaiting, autoJumpInterrupt, autoJumpDelay, autoJumpLogs, autoOpenChildCompanions, localBridgeUrl, sshConfigs } from './settings.js';
 import { navigate, selectedAppId, isEmbedded } from './state.js';
+import { fileSetupSessions, realAppId } from './setup-app.js';
 import { isMobile } from './viewport.js';
 import { timed } from './perf.js';
 import { PROFILE_MATRIX } from './agent-matrix.js';
@@ -572,7 +573,7 @@ export async function openThreadAsInteractive(threadId: string): Promise<string 
 export async function spawnTerminal(appId?: string | null, launcherId?: string, harnessConfigId?: string, permissionProfile?: string, skipOpen?: boolean) {
   try {
     const data: { appId?: string; launcherId?: string; harnessConfigId?: string; permissionProfile?: string } = {};
-    if (appId && appId !== '__unlinked__') data.appId = appId;
+    data.appId = realAppId(appId);
     if (launcherId) data.launcherId = launcherId;
     if (harnessConfigId) data.harnessConfigId = harnessConfigId;
     if (permissionProfile) data.permissionProfile = permissionProfile;
@@ -705,7 +706,7 @@ export async function loadAllSessions(includeDeleted = false, isAutoPoll = false
       }
     }
     const fetched = await timed('sessions:list', () => api.getAgentSessions(undefined, tabs.length > 0 ? tabs : undefined, includeDeleted));
-    const sessions = applyLocalStatusOverrides(fetched);
+    const sessions = applyLocalStatusOverrides(fileSetupSessions(fetched));
 
     autoOpenChildSessions(sessions);
 
@@ -748,7 +749,7 @@ export function startSessionPolling(): () => void {
   const unsub = subscribeAdmin('sessions', (pushed: any[]) => {
     if (lastTerminalInput.value > 0 && Date.now() - lastTerminalInput.value < 5000) return;
 
-    const sessions = applyLocalStatusOverrides(pushed);
+    const sessions = applyLocalStatusOverrides(fileSetupSessions(pushed));
     autoOpenChildSessions(sessions);
 
     const prevSessions = allSessions.value;

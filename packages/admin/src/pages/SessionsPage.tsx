@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { api } from '../lib/api.js';
 import { isEmbedded, isPanes, applications, appLabel } from '../lib/state.js';
+import { SETUP_APP_ID, UNLINKED_APP_ID, builtinAppName } from '../lib/setup-app.js';
 import { allSessions, openSession, deleteSession, permanentlyDeleteSession, spawnTerminal, sessionInputStates, includeDeletedInPolling, termPickerOpen, openFeedbackItem, startSessionPolling } from '../lib/sessions.js';
 import { DeletedItemsPanel, trackDeletion } from '../components/ui/DeletedItemsPanel.js';
 import { cachedTargets, ensureTargetsLoaded } from '../components/dispatch/DispatchTargetSelect.js';
@@ -11,7 +12,6 @@ import { PrBadges, RuntimeBadge, SourceBadge, parsePrUrls } from '../components/
 
 const ALL_STATUSES = ['running', 'pending', 'completed', 'failed', 'killed', 'deleted'] as const;
 const DEFAULT_STATUSES = new Set<string>(['running', 'pending', 'completed', 'failed', 'killed']);
-const UNLINKED_APP_KEY = '__unlinked__';
 const STATUS_FILTER_STORAGE_KEY = 'pw-sessions-filter-statuses';
 const TARGET_FILTER_STORAGE_KEY = 'pw-sessions-filter-targets';
 const APP_FILTER_STORAGE_KEY = 'pw-sessions-filter-apps';
@@ -248,13 +248,13 @@ export function SessionsPage({ appId }: { appId?: string | null }) {
   const sessions = allSessions.value;
 
   // Resolve effective appId for each session — prefer session.appId, fall back
-  // to the agent endpoint's appId. Returns UNLINKED_APP_KEY when there is none.
+  // to the agent endpoint's appId. Returns UNLINKED_APP_ID when there is none.
   const resolveAppId = (s: any): string => {
     if (s.appId) return s.appId;
     if (s.agentEndpointId && agentAppMap.value[s.agentEndpointId]) {
       return agentAppMap.value[s.agentEndpointId] as string;
     }
-    return UNLINKED_APP_KEY;
+    return UNLINKED_APP_ID;
   };
 
   // If the user has explicitly chosen apps via the in-page filter, that
@@ -264,10 +264,10 @@ export function SessionsPage({ appId }: { appId?: string | null }) {
   let appFiltered: any[];
   if (activeApps.size > 0) {
     appFiltered = sessions.filter((s) => activeApps.has(resolveAppId(s)));
-  } else if (appId && appId !== UNLINKED_APP_KEY) {
+  } else if (appId && appId !== UNLINKED_APP_ID) {
     appFiltered = sessions.filter((s) => resolveAppId(s) === appId);
-  } else if (appId === UNLINKED_APP_KEY) {
-    appFiltered = sessions.filter((s) => resolveAppId(s) === UNLINKED_APP_KEY);
+  } else if (appId === UNLINKED_APP_ID) {
+    appFiltered = sessions.filter((s) => resolveAppId(s) === UNLINKED_APP_ID);
   } else {
     appFiltered = sessions;
   }
@@ -469,14 +469,13 @@ export function SessionsPage({ appId }: { appId?: string | null }) {
   // Sort the apps so the route's appId comes first, "unlinked" last,
   // others alphabetically by name.
   const appNameByKey = (k: string): string => {
-    if (k === UNLINKED_APP_KEY) return 'Unlinked';
-    return appLabel(applications.value.find((a: any) => a.id === k)) || k.slice(-8);
+    return builtinAppName(k) || appLabel(applications.value.find((a: any) => a.id === k)) || k.slice(-8);
   };
   const orderedAppGroups = [...appGroups.values()].sort((a, b) => {
     if (a.appKey === appId) return -1;
     if (b.appKey === appId) return 1;
-    if (a.appKey === UNLINKED_APP_KEY) return 1;
-    if (b.appKey === UNLINKED_APP_KEY) return -1;
+    if (a.appKey === UNLINKED_APP_ID) return 1;
+    if (b.appKey === UNLINKED_APP_ID) return -1;
     return appNameByKey(a.appKey).localeCompare(appNameByKey(b.appKey));
   });
 
@@ -497,7 +496,8 @@ export function SessionsPage({ appId }: { appId?: string | null }) {
   }
   const appKeysForFilter = [
     ...applications.value.map((a: any) => a.id as string),
-    UNLINKED_APP_KEY,
+    SETUP_APP_ID,
+    UNLINKED_APP_ID,
     ...activeApps,
   ].filter((k, idx, arr) => arr.indexOf(k) === idx && ((appCounts[k] || 0) > 0 || activeApps.has(k)));
 
