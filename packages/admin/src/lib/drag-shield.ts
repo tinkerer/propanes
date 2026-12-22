@@ -13,6 +13,10 @@
 export function beginDragShield(cursor: string): () => void {
   const el = document.createElement('div');
   el.className = 'drag-shield';
+  // Inline, not in app.css: the shield is useless without its geometry, and a
+  // stylesheet rule for an element that only exists mid-drag is easy to drop
+  // unnoticed (it was, once — the drag then silently stalled over iframes).
+  el.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:transparent;';
   el.style.cursor = cursor;
   document.body.appendChild(el);
   document.body.classList.add('drag-shield-active');
