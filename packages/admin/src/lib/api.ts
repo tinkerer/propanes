@@ -673,7 +673,7 @@ export const api = {
   getJsonlHistory: async (
     id: string,
     opts: { history: string; fileFilter?: string; tail?: number; historyBytes?: number },
-  ): Promise<{ order: string[]; files: Array<{ key: string; lines: string }>; earlierBytes?: number; historyCursor?: string }> =>
+  ): Promise<{ order: string[]; files: Array<{ key: string; lines: string }>; pending?: boolean; earlierBytes?: number; historyCursor?: string }> =>
     request(`/admin/agent-sessions/${id}/jsonl`, {
       method: 'POST',
       body: JSON.stringify({
