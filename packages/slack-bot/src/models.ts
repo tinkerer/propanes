@@ -36,5 +36,17 @@ export function matchModels(models: ModelOption[], query: string): ModelOption[]
   if (!q) return [];
   const names = (m: ModelOption) => [m.id, m.label, ...(m.aliases ?? [])].map(normalize);
   const exact = models.filter((m) => names(m).includes(q));
-  return exact.length ? exact : models.filter((m) => names(m).some((n) => n.includes(q)) || normalize(`${m.provider} ${m.label}`).includes(q));
+  if (exact.length) return exact;
+  const partial = models.filter((m) => names(m).some((n) => n.includes(q)) || normalize(`${m.provider} ${m.label}`).includes(q));
+  if (partial.length) return partial;
+  // Words in any order: `astra 6.3` finds GPT-6.3-Astra. Each query word must
+  // start a word of the model's names; a number matches itself or its minor
+  // versions (6 → 6.3) but not 6.30 → 6.3 or 6 → 63.
+  const words = tokens(query);
+  return models.filter((m) => {
+    const own = [m.id, m.label, m.provider, ...(m.aliases ?? [])].flatMap(tokens);
+    return words.every((w) => own.some((o) => /^\d/.test(w) ? o === w || o.startsWith(`${w}.`) : o.startsWith(w)));
+  });
 }
+
+const tokens = (s: string) => s.toLowerCase().match(/[a-z]+|\d+(?:\.\d+)*/g) ?? [];

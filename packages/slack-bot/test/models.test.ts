@@ -19,6 +19,17 @@ test('model matching prefers exact names and aliases, supports partial punctuati
   assert.equal(matchModels(TEST_MODELS, 'astra')[0].id, 'gpt-6-astra');
   assert.equal(matchModels(TEST_MODELS, 'gpt 6 astra')[0].id, 'gpt-6-astra');
   assert.equal(matchModels(TEST_MODELS, 'sol').length, 2);
+  const versions = [
+    { provider: 'OpenAI', runtime: 'codex' as const, id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' },
+    { provider: 'OpenAI', runtime: 'codex' as const, id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra' },
+    { provider: 'OpenAI', runtime: 'codex' as const, id: 'gpt-6-astra', label: 'GPT-6-Astra' },
+  ];
+  for (const query of ['Astra 6.3', 'astra6.3', '6.3 astra', 'openai astra 6.3']) {
+    assert.deepEqual(matchModels(versions, query).map((m) => m.id), ['gpt-6.3-astra'], query);
+  }
+  assert.equal(matchModels(versions, 'astra 6').length, 3);
+  assert.deepEqual(matchModels(versions, 'astra 6.4'), []);
+  assert.deepEqual(matchModels(versions, 'astra 63'), []);
   assert.deepEqual(matchModels(TEST_MODELS, 'unknown'), []);
   assert.deepEqual(matchModels(TEST_MODELS, '!!!'), []);
 });
