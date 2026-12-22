@@ -5,6 +5,7 @@ import { isolatedComponent } from './isolate.js';
 import { openPageView, openSettingsPanel } from './companion-state.js';
 import { initEmbedGestures } from './embed-gestures.js';
 import { COS_WORKSPACE_ID } from './app-id.js';
+import { SETUP_APP_ID } from './setup-app.js';
 import { alphaFeaturesEnabled } from './settings.js';
 export { COS_WORKSPACE_ID } from './app-id.js';
 
@@ -169,7 +170,7 @@ export async function loadApprovals(appId: string): Promise<typeof api.getApprov
 // Whenever the selected workspace changes, refresh its channel list.
 effect(() => {
   const id = selectedAppId.value;
-  if (id && id !== COS_WORKSPACE_ID) loadChannels(id);
+  if (id && id !== COS_WORKSPACE_ID && id !== SETUP_APP_ID) loadChannels(id);
 });
 
 export function openSpotlight() { spotlightOpen.value = true; }

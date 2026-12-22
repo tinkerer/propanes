@@ -47,6 +47,9 @@ export const feedbackItems = sqliteTable('feedback_items', {
   // Sub-app of the monorepo this feedback targets (matched against the app's
   // subApps registry). Null for single-package apps.
   subApp: text('sub_app'),
+  // Created by an onboarding / setup-assistant run. The admin lists these (and
+  // their sessions) under the built-in "Propanes Setup" app, not Unlinked.
+  isSetup: integer('is_setup', { mode: 'boolean' }).notNull().default(false),
   dispatchedTo: text('dispatched_to'),
   dispatchedAt: text('dispatched_at'),
   dispatchStatus: text('dispatch_status'),

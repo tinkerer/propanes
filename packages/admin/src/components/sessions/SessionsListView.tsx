@@ -50,7 +50,8 @@ import { api } from '../../lib/api.js';
 import { setFocusedLeaf } from '../../lib/pane-tree.js';
 import { ctrlShiftHeld } from '../../lib/shortcuts.js';
 import { autoJumpWaiting, autoJumpInterrupt, autoJumpDelay, autoJumpShowPopup, autoJumpLogs, autoCloseWaitingPanel, autoJumpHandleBounce, alphaFeaturesEnabled } from '../../lib/settings.js';
-import { selectedAppId, applications, navigate, loadChannels, channelsByApp, activeChannelSlug, COS_WORKSPACE_ID, appLabel } from '../../lib/state.js';
+import { selectedAppId, addAppModalOpen, applications, navigate, loadChannels, channelsByApp, activeChannelSlug, COS_WORKSPACE_ID, appLabel } from '../../lib/state.js';
+import { SETUP_APP_ID, SETUP_APP_NAME, builtinAppName } from '../../lib/setup-app.js';
 import { PopupMenu } from '../pickers/PopupMenu.js';
 import { QuickDispatchPopup, type DispatchType } from '../dispatch/QuickDispatchPopup.js';
 import { loadCosDispatches, cosGroupForSession } from '../../lib/cos-dispatches.js';
@@ -554,6 +555,20 @@ export function SessionsListView({ machineId = null, machineName = null, appId =
                   );
                 })}
                 {(() => {
+                  const setupCount = nonDeletedSessions.filter((s: any) => s.appId === SETUP_APP_ID).length;
+                  return setupCount > 0 ? (
+                    <label class="sidebar-filter-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={!sessionAppExcludes.value.has(SETUP_APP_ID)}
+                        onChange={() => toggleAppExclude(SETUP_APP_ID)}
+                      />
+                      <span>{SETUP_APP_NAME}</span>
+                      <span class="sidebar-filter-count">{setupCount}</span>
+                    </label>
+                  ) : null;
+                })()}
+                {(() => {
                   const unlinkedCount = nonDeletedSessions.filter((s: any) => !s.appId).length;
                   return unlinkedCount > 0 ? (
                     <label class="sidebar-filter-checkbox">
@@ -613,8 +628,8 @@ export function SessionsListView({ machineId = null, machineName = null, appId =
             return found?.name || 'Ops';
           };
           const resolveAppName = (id: string | null | undefined) => {
-            if (!id || id === '__unlinked__') return 'Unlinked';
-            return appLabel(applications.value.find((a: any) => a.id === id)) || id.slice(-8);
+            if (!id) return 'Unlinked';
+            return builtinAppName(id) || appLabel(applications.value.find((a: any) => a.id === id)) || id.slice(-8);
           };
 
           for (const s of restAgents) {
@@ -923,9 +938,8 @@ export function SessionsListView({ machineId = null, machineName = null, appId =
 
             const appList = applications.value;
             const appName = (id: string) => {
-              if (id === '__unlinked__') return 'Unlinked';
               const app = appList.find((a: any) => a.id === id);
-              return app ? appLabel(app) : id.slice(-8);
+              return builtinAppName(id) || (app ? appLabel(app) : id.slice(-8));
             };
             const sortedKeys = [...new Set([...appMap.keys(), ...appSwarmMap.keys()])].sort((a, b) => {
               if (a === '__unlinked__') return 1;
@@ -952,11 +966,13 @@ export function SessionsListView({ machineId = null, machineName = null, appId =
                       class="sidebar-new-terminal-btn"
                       onClick={(e) => {
                         e.stopPropagation();
+                        // Setup sessions are started from the New app dialog.
+                        if (appKey === SETUP_APP_ID) { addAppModalOpen.value = true; return; }
                         anchorFromEvent(e);
                         quickDispatchInitialType.value = null;
                         toggleQuickDispatch(appKey, qdpInstanceId);
                       }}
-                      title="New session"
+                      title={appKey === SETUP_APP_ID ? 'New app' : 'New session'}
                     >+</button>
                   </div>
                   {quickDispatchAppKey.value === appKey && quickDispatchOwner.value === qdpInstanceId && (
@@ -1031,7 +1047,7 @@ export function SessionsListView({ machineId = null, machineName = null, appId =
               {quickDispatchAppKey.value === ungroupedKey && quickDispatchOwner.value === qdpInstanceId && (
                 <QuickDispatchPopup
                   appKey={selectedAppId.value || '__unlinked__'}
-                  appName={selectedAppId.value ? ((() => { const app = applications.value.find((a: any) => a.id === selectedAppId.value); return app ? appLabel(app) : selectedAppId.value.slice(-8); })()) : undefined}
+                  appName={selectedAppId.value ? ((() => { const app = applications.value.find((a: any) => a.id === selectedAppId.value); return app ? appLabel(app) : builtinAppName(selectedAppId.value) || selectedAppId.value.slice(-8); })()) : undefined}
                   anchor={quickDispatchAnchor.value}
                   initialDispatchType={quickDispatchInitialType.value || undefined}
                   onClose={() => { quickDispatchAppKey.value = null; quickDispatchInitialType.value = null; }}

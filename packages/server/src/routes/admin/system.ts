@@ -331,6 +331,7 @@ systemRoutes.post('/setup-assist', async (c) => {
     type: 'request',
     status: 'dispatched',
     title: `[Admin Assist] ${entityLabel}: ${request.trim().slice(0, 60)}`,
+    isSetup: true,
     description: request.trim(),
     appId: adminApp?.id || null,
     dispatchedTo: agentRow.name,

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { ulid } from 'ulidx';
-import { eq, desc, asc, like, and, or, inArray, ne, sql } from 'drizzle-orm';
+import { eq, desc, asc, like, and, or, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   feedbackListSchema,
   feedbackUpdateSchema,
@@ -16,29 +16,28 @@ import { sseResponse } from '../../sse.js';
 
 export const feedbackRoutes = new Hono();
 
+// `__unlinked__` and `__setup__` are the admin's built-in buckets, not app rows.
+function feedbackAppCondition(appId: string) {
+  if (appId === '__setup__') return eq(schema.feedbackItems.isSetup, true);
+  if (appId === '__unlinked__') {
+    return and(isNull(schema.feedbackItems.appId), eq(schema.feedbackItems.isSetup, false));
+  }
+  return eq(schema.feedbackItems.appId, appId);
+}
+
 feedbackRoutes.get('/feedback/tags', async (c) => {
   const appId = c.req.query('appId');
   const scope = memberFeedbackScope(getAdminUser(c));
 
   let rows: { tag: string; count: number }[];
   if (appId) {
-    if (appId === '__unlinked__') {
-      rows = db.select({ tag: schema.feedbackTags.tag, count: sql<number>`count(*)` })
-        .from(schema.feedbackTags)
-        .innerJoin(schema.feedbackItems, eq(schema.feedbackTags.feedbackId, schema.feedbackItems.id))
-        .where(and(sql`${schema.feedbackItems.appId} IS NULL`, scope))
-        .groupBy(schema.feedbackTags.tag)
-        .orderBy(desc(sql`count(*)`))
-        .all() as { tag: string; count: number }[];
-    } else {
-      rows = db.select({ tag: schema.feedbackTags.tag, count: sql<number>`count(*)` })
-        .from(schema.feedbackTags)
-        .innerJoin(schema.feedbackItems, eq(schema.feedbackTags.feedbackId, schema.feedbackItems.id))
-        .where(and(eq(schema.feedbackItems.appId, appId), scope))
-        .groupBy(schema.feedbackTags.tag)
-        .orderBy(desc(sql`count(*)`))
-        .all() as { tag: string; count: number }[];
-    }
+    rows = db.select({ tag: schema.feedbackTags.tag, count: sql<number>`count(*)` })
+      .from(schema.feedbackTags)
+      .innerJoin(schema.feedbackItems, eq(schema.feedbackTags.feedbackId, schema.feedbackItems.id))
+      .where(and(feedbackAppCondition(appId), scope))
+      .groupBy(schema.feedbackTags.tag)
+      .orderBy(desc(sql`count(*)`))
+      .all() as { tag: string; count: number }[];
   } else {
     rows = db.select({ tag: schema.feedbackTags.tag, count: sql<number>`count(*)` })
       .from(schema.feedbackTags)
@@ -168,13 +167,7 @@ feedbackRoutes.get('/feedback', async (c) => {
     conditions.push(sql`${schema.feedbackItems.status} != 'deleted'`);
   }
   if (search) conditions.push(like(schema.feedbackItems.title, `%${search}%`));
-  if (appId) {
-    if (appId === '__unlinked__') {
-      conditions.push(sql`${schema.feedbackItems.appId} IS NULL`);
-    } else {
-      conditions.push(eq(schema.feedbackItems.appId, appId));
-    }
-  }
+  if (appId) conditions.push(feedbackAppCondition(appId)!);
   const scope = memberFeedbackScope(getAdminUser(c));
   if (scope) conditions.push(scope);
 

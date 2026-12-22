@@ -58,7 +58,8 @@ button, input, select, textarea { font-family: inherit; }
 .sidebar-nav-view .sidebar-app-item.active { background: var(--pw-sidebar-active); color: var(--pw-sidebar-text-bright); box-shadow: inset 2px 0 var(--pw-primary); }
 .sidebar-nav-view .sidebar-section-header { padding: 20px 10px 7px; font-size: 10px; letter-spacing: .12em; color: var(--pw-sidebar-text); }
 .sidebar-nav-view .sidebar-subnav { margin: 5px 0 10px 19px; padding-left: 10px; border-left: 1px solid var(--pw-sidebar-divider); }
-.sidebar-nav-view .sidebar-subnav a { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin: 2px 0; font-size: 12px; min-height: 32px; }
+.sidebar-nav-view .sidebar-subnav a, .sidebar-nav-view .sidebar-subnav > button { display: flex; align-items: center; gap: 8px; padding: 7px 8px; margin: 2px 0; font-size: 12px; min-height: 32px; }
+.sidebar-nav-view .sidebar-subnav > button { width: 100%; }
 .sidebar-nav-view .sidebar-subnav a.active { background: var(--pw-sidebar-hover); color: var(--pw-sidebar-text-bright); }
 .sidebar-nav-view .sidebar-divider { margin: 16px 10px 4px; }
 .sidebar-nav-view .nav-icon { width: 20px; display: inline-flex; align-items: center; justify-content: center; }

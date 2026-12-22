@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { allSessions, paneMruHistory, spawnTerminal, setTerminalCompanionAndOpen, setTerminalCompanion, togglePanelCompanion, loadAllSessions, openSession, openIsolateCompanion, openUrlCompanion } from '../../lib/sessions.js';
 import { selectedAppId, applications, appLabel } from '../../lib/state.js';
+import { builtinAppName } from '../../lib/setup-app.js';
 import { getIsolateNames, getIsolateEntry } from '../../lib/isolate.js';
 import { cachedTargets, ensureTargetsLoaded, refreshTargets } from '../dispatch/DispatchTargetSelect.js';
 import { api } from '../../lib/api.js';
@@ -339,7 +340,7 @@ export function TerminalPicker({ mode, onClose }: Props) {
         const app = applications.value.find((a: any) => a.id === appId);
         viewItems.push({
           id: `view:sessions-list:machine:${t.machineId}:app:${appId}`,
-          label: `Sessions: ${t.machineName || t.name} / ${appLabel(app) || appId.slice(-8)}`,
+          label: `Sessions: ${t.machineName || t.name} / ${appLabel(app) || builtinAppName(appId) || appId.slice(-8)}`,
           icon: '\u{1F5A5}\uFE0F',
         });
       }

@@ -414,6 +414,7 @@ const sessionSelectFields = {
   lastActivityAt: schema.agentSessions.lastActivityAt,
   feedbackTitle: schema.feedbackItems.title,
   feedbackAppId: schema.feedbackItems.appId,
+  isSetup: schema.feedbackItems.isSetup,
   // Tags on the linked feedback row, comma-joined by SQLite. The Slack bridge
   // tags every thread it dispatches `slack` + `amirobot`, which is how the
   // admin tells an amirobot thread apart from a session someone dispatched by
@@ -469,6 +470,9 @@ async function enrichSessions(rows: SessionRow[]) {
   const machineMap = new Map(allMachines.map(m => [m.id, m]));
   const allHarnessConfigs = db.select().from(schema.harnessConfigs).all();
   const harnessConfigMap = new Map(allHarnessConfigs.map(h => [h.id, h]));
+
+  // A setup assistant's companion terminal has no feedback of its own.
+  const setupSessionIds = new Set(rows.filter((r) => r.isSetup).map((r) => r.id));
 
   return rows.map((r) => {
     const live = liveStates[r.id];
@@ -543,6 +547,7 @@ async function enrichSessions(rows: SessionRow[]) {
         return urls.length ? urls : null;
       })(),
       appId: r.feedbackAppId || r.agentAppId || r.cosThreadAppId || null,
+      isSetup: !!r.isSetup || (!r.feedbackId && !!r.parentSessionId && setupSessionIds.has(r.parentSessionId)),
       cosThreadId: r.cosThreadId || null,
       cosThreadName: r.cosThreadName || null,
       cosThreadAgentId: r.cosThreadAgentId || null,
