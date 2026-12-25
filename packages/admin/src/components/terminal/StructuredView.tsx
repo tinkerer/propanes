@@ -11,6 +11,7 @@ import {
   groupMessages,
   partitionMergedMessages,
   AssistantGroupHeader,
+  lastLoadedMessage,
   formatTurnTime,
   shortenModelName,
   type MessageGroup,
@@ -328,7 +329,7 @@ export function StructuredView({ sessionId, chat }: Props) {
     return <div class="structured-view"><div class="sm-empty" style="color: #f87171">{error}</div></div>;
   }
 
-  const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const lastMsg = lastLoadedMessage(messages);
   const pendingTool = lastMsg?.role === 'tool_use' ? lastMsg : null;
   const askingForInput = isWaiting && pendingTool?.toolName === 'AskUserQuestion';
 

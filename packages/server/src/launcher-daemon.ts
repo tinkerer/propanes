@@ -52,6 +52,7 @@ import {
   trimJsonlDeltaTail,
   readJsonlHistoryChunk,
   jsonlHistoryState,
+  addSubagentHeads,
   decodeJsonlHistoryCursor,
   DEFAULT_JSONL_HISTORY_CHUNK_BYTES,
 } from './jsonl-utils.js';
@@ -672,6 +673,7 @@ function handleReadSessionJsonl(msg: ReadSessionJsonl): void {
     // A tail request keeps only the newest lines of the snapshot; the rest
     // stays loadable as history.
     trimJsonlDeltaTail(delta, msg.tail || 0, isCodex);
+    addSubagentHeads(delta, units);
     const reset = delta.reset;
     const result = {
       newOffsets: delta.newOffsets,

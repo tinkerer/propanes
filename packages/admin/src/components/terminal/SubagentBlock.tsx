@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { MessageRenderer } from './MessageRenderer.js';
 import { groupMessages, AssistantGroupHeader } from './StructuredView.js';
+import { subagentCounts, subagentTask } from '../../lib/conversation.js';
 import type { ParsedMessage } from '../../lib/output-parser.js';
 
 interface Props {
@@ -21,19 +22,14 @@ function summarize(taskInput?: Record<string, unknown>): string | null {
   return description || subagentType || null;
 }
 
-function countTools(messages: ParsedMessage[]): number {
-  let n = 0;
-  for (const m of messages) if (m.role === 'tool_use') n++;
-  return n;
-}
-
 export function SubagentBlock({ agentId, messages, taskInput, defaultOpen = false }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const summary = summarize(taskInput);
-  const toolCount = countTools(messages);
+  const task = subagentTask(messages);
   const shortId = agentId.slice(0, 8);
 
-  const groups = open ? groupMessages(messages) : [];
+  const excerpts = messages.filter((m) => m.excerpt);
+  const groups = open ? groupMessages(messages.filter((m) => !m.excerpt)) : [];
 
   return (
     <div class={`sm-subagent-block${open ? ' sm-subagent-open' : ''}`}>
@@ -48,13 +44,21 @@ export function SubagentBlock({ agentId, messages, taskInput, defaultOpen = fals
         <span class="sm-subagent-label">Subagent</span>
         {summary && <span class="sm-subagent-summary" title={summary}>{summary}</span>}
         <span class="sm-subagent-meta">
-          {messages.length} msg{messages.length !== 1 ? 's' : ''}
-          {toolCount > 0 ? ` · ${toolCount} tool${toolCount !== 1 ? 's' : ''}` : ''}
+          {subagentCounts(messages)}
           {' · '}{shortId}
         </span>
+        {task && <span class="sm-subagent-task" title={task}>{task}</span>}
       </button>
       {open && (
         <div class="sm-subagent-body">
+          {excerpts.length > 0 && (
+            <div class="sm-group">
+              {excerpts.map((msg, idx) => (
+                <MessageRenderer key={msg.id} message={msg} messages={excerpts} index={idx} />
+              ))}
+              <div class="sm-subagent-gap">Part of this transcript is not loaded</div>
+            </div>
+          )}
           {groups.map((group) => (
             <div key={group.id} class={`sm-group sm-group-${group.role}`}>
               {group.role === 'assistant_group' && (
@@ -72,6 +76,33 @@ export function SubagentBlock({ agentId, messages, taskInput, defaultOpen = fals
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Subagents with no visible spawning call to sit under, behind one expander. */
+export function SubagentGroup({ agentIds, subagents }: {
+  agentIds: string[];
+  subagents: Map<string, ParsedMessage[]>;
+}) {
+  const [open, setOpen] = useState(false);
+  if (agentIds.length === 0) return null;
+  return (
+    <div class="sm-subagent-orphans">
+      <button
+        type="button"
+        class="sm-subagent-header"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+      >
+        <span class="sm-subagent-caret">{open ? '▾' : '▸'}</span>
+        <span class="sm-subagent-icon">{'\u{1F916}'}</span>
+        <span class="sm-subagent-label">Subagents</span>
+        <span class="sm-subagent-meta">{agentIds.length}</span>
+      </button>
+      {open && agentIds.map((agentId) => (
+        <SubagentBlock key={agentId} agentId={agentId} messages={subagents.get(agentId) || []} />
+      ))}
     </div>
   );
 }
