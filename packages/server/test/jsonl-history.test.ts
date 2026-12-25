@@ -8,6 +8,7 @@ import {
   readJsonlHistoryChunk,
   readJsonlUnitsDelta,
   trimJsonlDeltaTail,
+  addSubagentHeads,
   jsonlHistoryState,
   type JsonlUnit,
 } from '../src/jsonl-utils.js';
@@ -152,4 +153,39 @@ test('mobile tail prioritizes conversation lines and pages back without gaps', (
   trimJsonlDeltaTail(larger, 6, false);
   assert.deepEqual(larger.chunks.map(c => c.text), [lines('m', 0, 4), lines('s', 8, 10)]);
   assert.equal(jsonlHistoryState(units, larger.floorOffsets).remainingBytes, 0);
+}));
+
+test('a cut subagent transcript still delivers its prompt and first text, once', () => withDir((dir) => {
+  const row = (type: string, content: unknown) => JSON.stringify({ type, message: { content } }) + '\n';
+  const opening = row('fork-context-ref', undefined)
+    + row('user', [{ type: 'tool_result', content: 'ok' }, { type: 'text', text: 'the prompt' }])
+    + row('assistant', [{ type: 'tool_use', input: {} }])
+    + row('assistant', [{ type: 'text', text: 'Task: x' }]);
+  const units: JsonlUnit[] = ['main', 'a', 'b', 'c'].map((n) => ({
+    key: n, path: join(dir, n), ...(n === 'main' ? {} : { subagentId: n }),
+  }));
+  writeFileSync(units[0].path, lines('m', 0, 2));
+  writeFileSync(units[1].path, opening + lines('a', 0, 10)); // over the total subagent budget: skipped
+  writeFileSync(units[2].path, opening + lines('b', 0, 10)); // cut to its newest lines
+  writeFileSync(units[3].path, lines('c', 0, 1)); // whole
+  const limits = { responseBytes: 1000, snapshotMainBytes: 100, snapshotSubagentBytes: 21, snapshotSubagentFileBytes: 14 };
+  const snap = readJsonlUnitsDelta(units, null, { consumePartial: false, limits });
+  const offsets = { ...snap.newOffsets };
+  addSubagentHeads(snap, units);
+
+  assert.deepEqual(snap.newOffsets, offsets);
+  const texts = Object.fromEntries(snap.chunks.map((c) => [c.unit.key, c.text]));
+  assert.equal(texts.main, lines('m', 0, 2));
+  assert.equal(texts.c, lines('c', 0, 1));
+  assert.ok(texts.b.endsWith('}\n' + lines('b', 8, 10)));
+  const head = texts.b.split('\n').slice(0, 2).map((l) => JSON.parse(l));
+  assert.deepEqual(head.map((h) => [h.type, h.isMeta, h._excerpt, h.message.content[0].text]), [
+    ['user', true, true, 'the prompt'],
+    ['assistant', undefined, true, 'Task: x'],
+  ]);
+  assert.equal(texts.a, texts.b.slice(0, texts.b.indexOf('b-')));
+
+  const next = readJsonlUnitsDelta(units, snap.newOffsets, { consumePartial: false, limits });
+  addSubagentHeads(next, units);
+  assert.equal(next.chunks.some((c) => c.text.includes('_excerpt')), false);
 }));

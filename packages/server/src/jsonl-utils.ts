@@ -641,6 +641,65 @@ export function jsonlLineIsServed(line: string, isCodex: boolean): boolean {
   }
 }
 
+/** How far into a subagent transcript to look for its opening texts, and how
+ *  much of each text to send. */
+const SUBAGENT_HEAD_SCAN_BYTES = 128 * 1024;
+const SUBAGENT_HEAD_TEXT_CHARS = 8000;
+
+// The prompt a subagent was given and the first text it wrote, taken from the
+// part of its transcript before `end`, as transcript lines marked `_excerpt`.
+function readSubagentHead(path: string, end: number): string {
+  const { text } = readJsonlFileDelta(path, 0, false, Math.min(end, SUBAGENT_HEAD_SCAN_BYTES), false);
+  let prompt = '';
+  let reply = '';
+  for (const line of text.split('\n')) {
+    let obj: any;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (obj?.type !== 'user' && obj?.type !== 'assistant') continue;
+    if (obj.type === 'user' ? prompt : reply) continue;
+    const content = obj.message?.content;
+    const blocks: any[] = Array.isArray(content) ? content : [{ type: 'text', text: content }];
+    const joined = blocks
+      .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text).join('\n').trim();
+    if (!joined) continue;
+    const excerpt = JSON.stringify({
+      type: obj.type,
+      timestamp: obj.timestamp,
+      // Text next to a tool_result comes from the harness, not from a person.
+      ...(obj.isMeta || blocks.some((b) => b?.type === 'tool_result') ? { isMeta: true } : {}),
+      message: { role: obj.type, content: [{ type: 'text', text: joined.slice(0, SUBAGENT_HEAD_TEXT_CHARS) }] },
+      _excerpt: true,
+    }) + '\n';
+    if (obj.type === 'user') prompt = excerpt;
+    else reply = excerpt;
+    if (prompt && reply) break;
+  }
+  return prompt + reply;
+}
+
+/** A snapshot keeps only the newest lines of a large subagent transcript,
+ *  which drops the lines that say what the subagent was asked to do. Put short
+ *  excerpts of those in front of each cut subagent file. Call it after
+ *  trimJsonlDeltaTail. Offsets are untouched. */
+export function addSubagentHeads(delta: JsonlUnitsDelta, units: JsonlUnit[]): void {
+  if (!delta.reset || !delta.floorOffsets) return;
+  const byKey = new Map(delta.chunks.map((ch) => [ch.unit.key, ch]));
+  const chunks: JsonlUnitsDelta['chunks'] = [];
+  for (const unit of units) {
+    const ch = byKey.get(unit.key);
+    const floor = delta.floorOffsets[unit.key] || 0;
+    let head = '';
+    if (unit.subagentId && floor > 0) {
+      try { head = readSubagentHead(unit.path, floor); } catch { /* vanished */ }
+    }
+    if (ch) chunks.push(head ? { ...ch, text: head + ch.text } : ch);
+    // The rest of this file is on a later page, or was skipped entirely.
+    else if (head) chunks.push({ unit, text: head, from: floor });
+  }
+  delta.chunks = chunks;
+}
+
 /** Keep up to `tailN` served lines of a snapshot, cutting the raw chunk text at a line start and
  *  moving `floorOffsets` up to match so the dropped lines remain loadable as
  *  earlier history. `skippedBytes` grows by the bytes dropped. */

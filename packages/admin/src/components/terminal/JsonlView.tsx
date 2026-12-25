@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'preact/hooks';
 import { MessageRenderer } from './MessageRenderer.js';
 import { groupMessages, AssistantGroupHeader, partitionMergedMessages } from './StructuredView.js';
-import { SubagentBlock } from './SubagentBlock.js';
+import { lastLoadedMessage } from '../../lib/conversation.js';
+import { SubagentBlock, SubagentGroup } from './SubagentBlock.js';
 import { InterruptBar } from './InterruptBar.js';
 import { type ParsedMessage } from '../../lib/output-parser.js';
 import { useTranscriptStream } from '../../lib/transcript-stream.js';
@@ -184,7 +185,7 @@ export function JsonlView({ sessionId, hideInterruptBar, compact }: Props) {
   const filesSummaryCount = summary.filesRead.length + summary.filesEdited.length;
 
   // Detect running tool: last message is tool_use with no following tool_result
-  const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const lastMsg = lastLoadedMessage(messages);
   const pendingTool = lastMsg?.role === 'tool_use' ? lastMsg : null;
 
   // For each group msg, we may want to render a SubagentBlock immediately
@@ -324,19 +325,8 @@ export function JsonlView({ sessionId, hideInterruptBar, compact }: Props) {
               </div>
             );
           })}
-          {partitioned && partitioned.orphanSubagentIds.length > 0 && (
-            <div class="sm-subagent-orphans">
-              {partitioned.orphanSubagentIds.map((agentId) => {
-                const subMsgs = partitioned.subagents.get(agentId) || [];
-                return (
-                  <SubagentBlock
-                    key={`orphan-${agentId}`}
-                    agentId={agentId}
-                    messages={subMsgs}
-                  />
-                );
-              })}
-            </div>
+          {partitioned && (
+            <SubagentGroup agentIds={partitioned.orphanSubagentIds} subagents={partitioned.subagents} />
           )}
           {pendingTool && (
             <div class="sm-pending-approval">

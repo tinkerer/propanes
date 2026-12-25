@@ -187,6 +187,49 @@ export function partitionMergedMessages(messages: ParsedMessage[]): PartitionedM
   return { main, subagents, toolUseIdToAgentId, orphanSubagentIds };
 }
 
+/** The newest message, ignoring excerpts: those are old text, so they say
+ *  nothing about what the session is doing now. */
+export function lastLoadedMessage(messages: ParsedMessage[]): ParsedMessage | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (!messages[i].excerpt) return messages[i];
+  }
+  return null;
+}
+
+function firstBlock(text: string): string {
+  return text.trim().split(/\n\s*\n/)[0].trim();
+}
+
+/** What a subagent was sent to do. A fork is told to open by restating its
+ *  task ("Task: …"), so that line wins; otherwise it's the first block of the
+ *  prompt it was given. */
+export function subagentTask(messages: ParsedMessage[]): string | null {
+  const reply = messages.find((m) => m.role === 'assistant' && m.content.trim());
+  if (reply && /^\W*task\b\W*:/i.test(reply.content)) return firstBlock(reply.content);
+  for (const m of messages) {
+    if (m.role !== 'user_input' && m.role !== 'system') continue;
+    const end = m.content.indexOf('</fork-boilerplate>');
+    if (end !== -1) {
+      const directive = m.content.slice(end + '</fork-boilerplate>'.length)
+        .trim().replace(/^Your directive:\s*/i, '');
+      if (directive) return firstBlock(directive);
+    } else if (m.role === 'user_input' && m.content.trim()) {
+      return firstBlock(m.content);
+    }
+  }
+  return null;
+}
+
+/** "303 msgs · 107 tools"; a "+" marks counts from a partly loaded transcript. */
+export function subagentCounts(messages: ParsedMessage[]): string {
+  const loaded = messages.filter((m) => !m.excerpt);
+  if (loaded.length === 0) return 'transcript not loaded';
+  const plus = loaded.length < messages.length ? '+' : '';
+  const tools = loaded.filter((m) => m.role === 'tool_use').length;
+  const count = (n: number, noun: string) => `${n}${plus} ${noun}${n !== 1 || plus ? 's' : ''}`;
+  return count(loaded.length, 'msg') + (tools > 0 ? ` · ${count(tools, 'tool')}` : '');
+}
+
 export function groupMessages(messages: ParsedMessage[]): MessageGroup[] {
   const groups: MessageGroup[] = [];
   let currentGroup: ParsedMessage[] | null = null;

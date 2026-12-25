@@ -27,6 +27,9 @@ export interface ParsedMessage {
   // extracted from `toolUseResult.agentId` when the parent tool was Task.
   toolUseResultId?: string;
   subagentLink?: string;
+  // An opening text the server sent on its own because the snapshot skipped
+  // the start of this subagent's transcript; messages after it are missing.
+  excerpt?: boolean;
 }
 
 // IDs are issued per-parser-instance, not from a module-level counter. The
@@ -134,6 +137,7 @@ export class JsonOutputParser {
     for (const m of msgs) {
       m.timestamp = lineTs;
       if (subagentId) m.subagentId = subagentId;
+      if (obj._excerpt) m.excerpt = true;
     }
     return msgs;
   }

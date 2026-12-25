@@ -28,6 +28,7 @@ import {
   clearThreadDraft,
 } from '../../lib/cos-popout-tree.js';
 import { useTranscriptStream } from '../../lib/transcript-stream.js';
+import { lastLoadedMessage } from '../../lib/conversation.js';
 import { jsonlToCosMessages } from '../../lib/jsonl-to-cos.js';
 import { groupIntoThreads, threadKeyOf } from './CosThread.js';
 import { MessageBubble } from './CosMessage.js';
@@ -358,7 +359,7 @@ export function ThreadPanel({
         </div>
       )}
       {isInteractiveSession && sessionId && <div class="cos-thread-panel-composer">
-        <SessionInputBar sessionId={sessionId} inputState={sessionInputStates.value.get(sessionId) || 'idle'} isRunning={threadMeta?.sessionStatus === 'running' || threadMeta?.sessionStatus === 'pending'} lastMessage={jsonlRaw[jsonlRaw.length - 1]} />
+        <SessionInputBar sessionId={sessionId} inputState={sessionInputStates.value.get(sessionId) || 'idle'} isRunning={threadMeta?.sessionStatus === 'running' || threadMeta?.sessionStatus === 'pending'} lastMessage={lastLoadedMessage(jsonlRaw) || undefined} />
       </div>}
       {!isInteractiveSession && <div class="cos-thread-panel-composer">
         <CosComposer
