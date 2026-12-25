@@ -3,6 +3,7 @@ import { createPortal } from 'preact/compat';
 import { marked } from 'marked';
 import hljs from 'highlight.js/lib/common';
 import type { ParsedMessage } from '../../lib/output-parser.js';
+import type { TaskNotification } from '../../lib/task-notification.js';
 import { openFileViewer } from '../../lib/file-viewer.js';
 import { stripDispatchBoilerplate } from '../../lib/dispatch-boilerplate.js';
 import { isMobile, useNarrow } from '../../lib/viewport.js';
@@ -1071,7 +1072,28 @@ function UserInputMessage({ message }: { message: ParsedMessage }) {
   );
 }
 
+// Background-task notice injected by the harness: one line, click for details.
+function TaskNotificationMessage({ notification }: { notification: TaskNotification }) {
+  const [expanded, setExpanded] = useState(false);
+  const failed = notification.status === 'failed';
+  return (
+    <div class={`sm-chat-tool-chip sm-task-notification${expanded ? ' sm-chat-tool-chip-expanded' : ''}${failed ? ' sm-chat-tool-chip-error' : ''}`}>
+      <button type="button" class="sm-chat-tool-chip-header" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+        <span class="sm-chat-tool-icon">ⓘ</span>
+        <span class="sm-chat-tool-summary">{notification.title}</span>
+        <span class="sm-chat-tool-toggle">{expanded ? '▾' : '▸'}</span>
+      </button>
+      {expanded && (
+        <div class="sm-chat-tool-body">
+          <pre class="sm-chat-tool-pre">{notification.body}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SystemMessage({ message }: { message: ParsedMessage }) {
+  if (message.taskNotification) return <TaskNotificationMessage notification={message.taskNotification} />;
   return (
     <div class="sm-message sm-system">
       <span class="sm-system-text">{message.content}</span>

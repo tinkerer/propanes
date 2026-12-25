@@ -1,8 +1,14 @@
 import { MessageRenderer } from '../terminal/MessageRenderer.js';
 import { SessionInputBar } from '../conversation/SessionInputBar.js';
-import type { ParsedMessage } from '../../lib/output-parser.js';
+import { JsonOutputParser, type ParsedMessage } from '../../lib/output-parser.js';
 
 const LONG_OUTPUT = Array.from({ length: 80 }, (_, i) => `line ${i + 1}: lorem ipsum dolor sit amet`).join('\n');
+
+// Goes through the real parser so the fixture covers classification too.
+const TASK_NOTIFICATIONS = new JsonOutputParser().feed([
+  '<task-notification>\n<task-id>bi4ocdvdw</task-id>\n<summary>Monitor event: "#101 and #102: CI and review"</summary>\n<event>#101 MERGED no-conflict APPROVED</event>\n</task-notification>',
+  '<task-notification>\n<task-id>b2</task-id>\n<status>failed</status>\n<summary>Background command "npm test &amp;&amp; npm run build" failed with exit code 1</summary>\n</task-notification>',
+].map((content) => JSON.stringify({ type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content } }) + '\n').join(''));
 
 const FIXTURES: Record<string, ParsedMessage[]> = {
   bash: [
@@ -55,6 +61,7 @@ const FIXTURES: Record<string, ParsedMessage[]> = {
       content: '',
     },
   ],
+  'task-notification': TASK_NOTIFICATIONS,
   'long-output': [
     {
       id: 'fx-long-use',

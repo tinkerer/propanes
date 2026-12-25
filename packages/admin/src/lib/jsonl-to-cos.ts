@@ -87,6 +87,7 @@ export function jsonlToCosMessages(messages: ParsedMessage[]): ChiefOfStaffMsg[]
         role: 'system',
         text: m.content || '',
         timestamp: m.timestamp,
+        taskNotification: m.taskNotification,
       });
     } else if (m.role === 'assistant') {
       if (!assistant) {

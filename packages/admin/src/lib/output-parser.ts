@@ -1,3 +1,5 @@
+import { parseTaskNotifications, type TaskNotification } from './task-notification.js';
+
 export type MessageRole = 'assistant' | 'tool_use' | 'tool_result' | 'user_input' | 'system' | 'thinking';
 
 export interface TokenUsage {
@@ -27,6 +29,9 @@ export interface ParsedMessage {
   // extracted from `toolUseResult.agentId` when the parent tool was Task.
   toolUseResultId?: string;
   subagentLink?: string;
+  // For system messages carrying a background-task notification; `content`
+  // holds its one-line title.
+  taskNotification?: TaskNotification;
 }
 
 // IDs are issued per-parser-instance, not from a module-level counter. The
@@ -193,9 +198,21 @@ export class JsonOutputParser {
       // attach the subagent's transcript inline at this Task call.
       const subagentLink: string | undefined = obj.toolUseResult?.agentId || undefined;
       // isMeta envelopes are written by the harness (image-read dimensions,
-      // skill bodies, caveats), never typed by the operator.
+      // skill bodies, caveats), never typed by the operator. Task
+      // notifications usually lack isMeta but say so in origin.kind.
+      const originKind: string | undefined = obj.origin?.kind;
+      const harness = !!obj.isMeta || originKind === 'task-notification';
+      const pushText = (text: string, isSystem: boolean) => {
+        const notifications = originKind === 'human' ? [] : parseTaskNotifications(text, isSystem);
+        for (const n of notifications) {
+          results.push({ id: this.genId(), role: 'system', timestamp: Date.now(), content: n.title, taskNotification: n });
+        }
+        if (notifications.length === 0) {
+          results.push({ id: this.genId(), role: isSystem ? 'system' : 'user_input', timestamp: Date.now(), content: text });
+        }
+      };
       if (typeof content === 'string') {
-        if (content) results.push({ id: this.genId(), role: obj.isMeta ? 'system' : 'user_input', timestamp: Date.now(), content });
+        if (content) pushText(content, harness);
       } else if (Array.isArray(content)) {
         // Classify tool results before human input: a user envelope that
         // carries tool_result blocks is the harness returning tool output,
@@ -205,13 +222,12 @@ export class JsonOutputParser {
         // operator never wrote. Surface them as system lines instead.
         const hasToolResult = content.some((b: any) => b.type === 'tool_result');
         const text = content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('\n');
-        if (text) {
-          results.push({
-            id: this.genId(),
-            role: hasToolResult || obj.isMeta ? 'system' : 'user_input',
-            timestamp: Date.now(),
-            content: text,
-          });
+        // Text beside a tool_result may mix reminders with notifications, so
+        // only split it when the envelope itself is a notification.
+        if (text && hasToolResult && !harness) {
+          results.push({ id: this.genId(), role: 'system', timestamp: Date.now(), content: text });
+        } else if (text) {
+          pushText(text, harness);
         }
         for (const block of content) {
           if (block.type === 'tool_result') {
