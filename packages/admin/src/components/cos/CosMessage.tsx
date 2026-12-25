@@ -205,6 +205,22 @@ export function MessageBubble({
   const avatarSrc = msg.role === 'assistant' ? getAgentAvatarSrc(agentId) : null;
   const showAttachments = !!(msg.attachments?.length || msg.elementRefs?.length);
 
+  // System rows have no author: show task notices as a one-line chip, and skip
+  // the rest, whose text this view never shows, instead of a blank agent row.
+  if (msg.role === 'system' && !msg.error && !showAttachments) {
+    return msg.taskNotification ? (
+      <MessageRenderer
+        message={{
+          id: `cos-${msg.timestamp}-notice-${msgIdx}`,
+          role: 'system',
+          timestamp: msg.timestamp,
+          content: msg.text,
+          taskNotification: msg.taskNotification,
+        }}
+      />
+    ) : null;
+  }
+
   // Skip rendering empty assistant messages (no text, no tools, not streaming, no error)
   if (
     msg.role === 'assistant' &&

@@ -15,7 +15,7 @@ export function SessionReplySummary({ sessionId, onOpen }: { sessionId: string; 
     return () => observer.disconnect();
   }, [sessionId]);
   const { messages, loading } = useTranscriptStream(visible ? sessionId : '', { pollMs: 0 });
-  const conversation = jsonlToCosMessages(messages).filter(message => message.text?.trim());
+  const conversation = jsonlToCosMessages(messages).filter(message => message.role !== 'system' && message.text?.trim());
   const count = Math.max(0, conversation.length - (conversation[0]?.role === 'user' ? 1 : 0));
   return <button ref={ref} type="button" class="cos-thread-summary" onClick={onOpen} aria-label="Open conversation replies">
     <span class="cos-thread-summary-count">{loading ? 'View replies…' : count ? `${count} ${count === 1 ? 'reply' : 'replies'}` : 'View conversation'}</span>

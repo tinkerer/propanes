@@ -87,6 +87,8 @@ export const DEFAULT_STYLE: ChiefOfStaffStyle = 'dry';
 export type ChiefOfStaffMsg = {
   role: 'user' | 'assistant' | 'system';
   text: string;
+  // Background-task notice projected from the session JSONL (system rows only).
+  taskNotification?: import('./task-notification.js').TaskNotification;
   toolCalls?: ChiefOfStaffToolCall[];
   timestamp: number;
   // Server-side cosThread this message belongs to. Each top-level UI thread
