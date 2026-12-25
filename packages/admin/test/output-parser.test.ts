@@ -124,3 +124,53 @@ test('isMeta user envelopes (harness notes such as image dimensions) are system,
   ]);
   assert.deepEqual(roles(msgs), ['system', 'system', 'user_input']);
 });
+
+// --- Background-task notifications ---
+
+const NOTIFICATION = `<task-notification>
+<task-id>bi4ocdvdw</task-id>
+<summary>Monitor event: "CI &amp; review"</summary>
+<event>#1 MERGED</event>
+If this event is something the user would act on now, send a PushNotification.
+</task-notification>`;
+
+test('task notifications are system notices, not "You"', () => {
+  for (const extra of [{ origin: { kind: 'task-notification' } }, {}]) {
+    for (const content of [NOTIFICATION, [{ type: 'text', text: NOTIFICATION }]]) {
+      const msgs = feed([{ type: 'user', ...extra, message: { role: 'user', content } }]);
+      assert.deepEqual(roles(msgs), ['system']);
+      assert.equal(msgs[0].content, 'Monitor event: "CI & review"');
+      assert.match(msgs[0].taskNotification!.body, /<event>#1 MERGED<\/event>/);
+    }
+  }
+});
+
+test('batched notifications drop the harness preamble and split into one notice each', () => {
+  const second = '<task-notification>\n<status>killed</status>\n</task-notification>';
+  const msgs = feed([
+    {
+      type: 'user', isMeta: true, origin: { kind: 'task-notification' },
+      message: { role: 'user', content: `[SYSTEM NOTIFICATION - NOT USER INPUT]\n\n${NOTIFICATION}\n\n${second}` },
+    },
+  ]);
+  assert.deepEqual(roles(msgs), ['system', 'system']);
+  assert.equal(msgs[1].content, 'Background task killed');
+  assert.equal(new Set(msgs.map((m) => m.id)).size, 2);
+});
+
+test('an operator message that quotes a notification stays user_input', () => {
+  const quoted = `why did I get this?\n${NOTIFICATION}`;
+  const msgs = feed([
+    { type: 'user', message: { role: 'user', content: quoted } },
+    { type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: NOTIFICATION } },
+  ]);
+  assert.deepEqual(roles(msgs), ['user_input', 'user_input']);
+  assert.equal(msgs[0].content, quoted);
+});
+
+test('a notification envelope with a truncated block is still not "You"', () => {
+  const msgs = feed([
+    { type: 'user', origin: { kind: 'task-notification' }, message: { role: 'user', content: '<task-notification>\n<summary>cut' } },
+  ]);
+  assert.deepEqual(roles(msgs), ['system']);
+});
