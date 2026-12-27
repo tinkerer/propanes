@@ -43,6 +43,7 @@ import {
   trimJsonlDeltaTail,
   readJsonlHistoryChunk,
   jsonlHistoryState,
+  addSubagentHeads,
   decodeJsonlHistoryCursor,
   DEFAULT_JSONL_HISTORY_CHUNK_BYTES,
 } from '../jsonl-utils.js';
@@ -1375,6 +1376,7 @@ const handleJsonlRequest = async (c: Context, params: JsonlRequestParams) => {
     // Tail applies only to the snapshot (reset) response; subsequent deltas
     // are naturally small. The trimmed lines stay loadable as history.
     trimJsonlDeltaTail(delta, tailN, isCodex);
+    addSubagentHeads(delta, units);
     const reset = delta.reset;
     const result = {
       newOffsets: delta.newOffsets,

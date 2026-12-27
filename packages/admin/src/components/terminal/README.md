@@ -24,7 +24,7 @@ Additionally handles:
 | **MessageRenderer.tsx** | 1138 | 15+ tool renderers (Bash, Edit, Write, Read, Glob, Grep, WebFetch, WebSearch, TodoWrite, Task, AskUserQuestion, generic MCP) + role renderers (assistant, user_input, thinking, system, tool_result). Chat mode: collapses pairs, hides thinking/system, runs text through filter. Result image detection (base64 / HTTPS). |
 | **SessionViewToggle.tsx** | 51 | Mode dispatcher. Picks effective mode based on isMobile. Stacks AgentTerminal + JsonlView + InterruptBar. |
 | **StructuredView.tsx** | 626 | Live JSONL viewer (chat-mode output from CoS bubble or full session log). Windowed on mobile (initial 30 groups); load-earlier sentinel at top. Polls terminal for Claude CLI permission prompts. Detects pending tool + asks-for-input state. |
-| **SubagentBlock.tsx** | 78 | Collapsible subagent transcript (spawned by Task tool). Summarizes input description + subagent_type. Shows msg/tool counts. |
+| **SubagentBlock.tsx** | 108 | Collapsible subagent transcript (spawned by Task tool). Summarizes input description + subagent_type, plus the subagent's task text. Shows msg/tool counts. `SubagentGroup` puts subagents with no visible spawning call behind one "Subagents" expander. |
 
 ## AgentTerminal
 

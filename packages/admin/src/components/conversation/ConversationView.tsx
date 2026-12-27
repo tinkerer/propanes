@@ -6,9 +6,10 @@ import {
   groupMessages,
   partitionMergedMessages,
   AssistantGroupHeader,
+  lastLoadedMessage,
   type MessageGroup,
 } from '../../lib/conversation.js';
-import { SubagentBlock } from '../terminal/SubagentBlock.js';
+import { SubagentBlock, SubagentGroup } from '../terminal/SubagentBlock.js';
 import { SubThread } from './SubThread.js';
 import { AssistantContent } from '../cos/CosAssistantContent.js';
 import { MessageAvatar, Timestamp, HighlightedText, getAgentAvatarSrc } from '../cos/CosMessage.js';
@@ -375,7 +376,7 @@ export function ConversationView({
   const mainMessages = partitioned.main;
   const groups = useMemo(() => groupMessages(mainMessages), [mainMessages]);
 
-  const lastMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const lastMsg = lastLoadedMessage(messages);
   const pendingTool = lastMsg?.role === 'tool_use' ? lastMsg : null;
   const askingForInput = !!(isWaiting && pendingTool?.toolName === 'AskUserQuestion');
 
@@ -512,20 +513,7 @@ export function ConversationView({
             </div>
           );
         })}
-        {partitioned.orphanSubagentIds.length > 0 && (
-          <div class="sm-subagent-orphans">
-            {partitioned.orphanSubagentIds.map((sid) => {
-              const subMsgs = partitioned.subagents.get(sid) || [];
-              return (
-                <SubagentBlock
-                  key={`orphan-${sid}`}
-                  agentId={sid}
-                  messages={subMsgs}
-                />
-              );
-            })}
-          </div>
-        )}
+        <SubagentGroup agentIds={partitioned.orphanSubagentIds} subagents={partitioned.subagents} />
         {pendingTool && !askingForInput && (
           <div class="sm-pending-approval">
             <span class="sm-pending-icon">{'\u2699\ufe0f'}</span>

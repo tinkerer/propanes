@@ -6331,6 +6331,7 @@ select:focus, textarea:focus {
 
 .sm-subagent-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -6381,6 +6382,24 @@ select:focus, textarea:focus {
   font-family: 'SF Mono', Monaco, monospace;
   font-size: 11px;
   flex-shrink: 0;
+}
+
+.sm-subagent-task {
+  flex-basis: 100%;
+  padding-left: 18px;
+  color: var(--pw-text-primary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.sm-subagent-gap {
+  padding: 6px 0;
+  color: var(--pw-text-secondary);
+  font-size: 11px;
 }
 
 .sm-subagent-body {
