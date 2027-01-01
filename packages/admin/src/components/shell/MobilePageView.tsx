@@ -1,4 +1,5 @@
 import { currentRoute, selectedAppId, applications } from '../../lib/state.js';
+import { standaloneRouteId } from '../../lib/markdown-links.js';
 import { FeedbackListPage } from '../../pages/FeedbackListPage.js';
 import { FeedbackDetailPage } from '../../pages/FeedbackDetailPage.js';
 import { SessionsPage } from '../../pages/SessionsPage.js';
@@ -44,7 +45,7 @@ function renderMobileRoute(route: string) {
   }
 
   if (route.startsWith('/session/')) {
-    const sid = route.replace('/session/', '');
+    const sid = standaloneRouteId(route) ?? '';
     return <StandaloneSessionPage sessionId={sid} />;
   }
 

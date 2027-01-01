@@ -17,6 +17,7 @@ import { PageView } from './PageView.js';
 import { ChiefOfStaffBubble } from '../cos/ChiefOfStaffBubble.js';
 import { alphaFeaturesEnabled } from '../../lib/settings.js';
 import { serverPath, BASE_PATH } from '../../lib/base-path.js';
+import { standaloneRouteId } from '../../lib/markdown-links.js';
 
 const isTauri = !!(window as any).__TAURI__ || !!(window as any).__TAURI_INTERNALS__;
 
@@ -159,7 +160,7 @@ export function App() {
   // prefixes like `jsonl:` / `feedback:` survive the encodeURIComponent in
   // openSessionExternally (location.hash keeps percent-encoding intact).
   if (route.startsWith('/session/')) {
-    const sessionId = decodeURIComponent(route.replace('/session/', ''));
+    const sessionId = standaloneRouteId(route) ?? '';
     return <StandaloneSessionPage sessionId={sessionId} />;
   }
 
