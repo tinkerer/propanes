@@ -2,22 +2,15 @@ import { useRef, useState, useEffect, useCallback } from 'preact/hooks';
 import { marked } from 'marked';
 import { MARKDOWN_EXTS } from '../../lib/file-utils.js';
 import { normalizeCompanionUrl } from '../../lib/companion-url.js';
-
-/** Extension of a URL's path, ignoring query string and hash. */
-function urlExt(url: string): string {
-  let path = url;
-  try {
-    path = new URL(url, window.location.href).pathname;
-  } catch {
-    path = url.split(/[?#]/)[0];
-  }
-  const last = path.split('/').pop() || '';
-  return last.includes('.') ? (last.split('.').pop() || '').toLowerCase() : '';
-}
+import {
+  classifyMarkdownLink, createHeadingSlugger, decodeFragment, standaloneUrlRoute, urlExt, urlFragment,
+} from '../../lib/markdown-links.js';
 
 /**
  * Render markdown and resolve relative links/images against the document URL,
- * so a `./foo.png` inside a served .md still points at the right place.
+ * so a `./foo.png` inside a served .md still points at the right place. Links
+ * to sibling markdown files point at the standalone viewer, so they render in
+ * a new tab too instead of showing the text/plain source.
  */
 function renderMarkdown(source: string, baseUrl: string): string {
   const parsed = marked.parse(source);
@@ -32,21 +25,45 @@ function renderMarkdown(source: string, baseUrl: string): string {
     } catch { /* leave as-is */ }
   };
   holder.querySelectorAll('a[href]').forEach((a) => {
-    absolutize(a, 'href');
-    if ((a.getAttribute('href') || '').startsWith('#')) return;
+    const link = classifyMarkdownLink(a.getAttribute('href') || '', baseUrl);
+    if (link.kind === 'anchor') {
+      a.setAttribute('href', `#${link.fragment}`);
+      return;
+    }
+    if (link.kind === 'document') {
+      a.setAttribute('href', `${window.location.pathname}#${standaloneUrlRoute(link.url)}`);
+      a.setAttribute('data-doc-url', link.url);
+    } else {
+      absolutize(a, 'href');
+    }
     a.setAttribute('target', '_blank');
     a.setAttribute('rel', 'noopener noreferrer');
   });
   holder.querySelectorAll('img[src]').forEach((img) => absolutize(img, 'src'));
+  // Not `id`: a heading called "App" must not pick up the admin's own #app.
+  const slug = createHeadingSlugger();
+  holder.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach((h) => h.setAttribute('data-anchor', slug(h.textContent || '')));
   return holder.innerHTML;
 }
 
-export function IframeCompanion({ url: initialUrl, label, onNavigate }: {
+/** Scroll a rendered document to a heading (or an explicit id/name anchor). */
+function scrollToFragment(root: HTMLElement, fragment: string) {
+  const lower = fragment.toLowerCase();
+  const target = Array.from(root.querySelectorAll('[data-anchor],[id],a[name]')).find((el) =>
+    el.getAttribute('data-anchor') === lower || el.id === fragment || el.getAttribute('name') === fragment);
+  if (target) target.scrollIntoView({ block: 'start' });
+  else if (!fragment || lower === 'top') root.scrollTop = 0;
+}
+
+export function IframeCompanion({ url: initialUrl, label, onNavigate, followDocLinks }: {
   url: string;
   label?: string;
   /** Called when the user edits the address. Return true if the owner re-keyed
    *  the tab (the `url` prop will change); otherwise we navigate locally. */
   onNavigate?: (url: string) => boolean | void;
+  /** Follow links between markdown documents in this view rather than in a
+   *  new browser tab. For owners whose navigation has a history to go back. */
+  followDocLinks?: boolean;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   // The address is editable, so the loaded URL can drift from the prop until
@@ -54,7 +71,7 @@ export function IframeCompanion({ url: initialUrl, label, onNavigate }: {
   const [url, setUrl] = useState(initialUrl);
   const [draft, setDraft] = useState(initialUrl);
   useEffect(() => { setUrl(initialUrl); setDraft(initialUrl); }, [initialUrl]);
-  const isMarkdown = MARKDOWN_EXTS.has(urlExt(url));
+  const isMarkdown = MARKDOWN_EXTS.has(urlExt(url, window.location.href));
 
   // Escape abandons the edit. Global shortcut handlers take Escape in the
   // capture phase and stop it before it reaches the input, so listen above
@@ -106,6 +123,30 @@ export function IframeCompanion({ url: initialUrl, label, onNavigate }: {
     })();
     return () => { cancelled = true; };
   }, [url, isMarkdown, raw, nonce]);
+
+  const mdRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fragment = urlFragment(url);
+    if (md !== null && fragment && mdRef.current) scrollToFragment(mdRef.current, fragment);
+  }, [md]);
+
+  const onMarkdownClick = (e: MouseEvent) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = (e.target as Element | null)?.closest?.('a[href]');
+    if (!a) return;
+    const href = a.getAttribute('href') || '';
+    if (href.startsWith('#')) {
+      // The admin routes on location.hash, so the browser must not follow it.
+      e.preventDefault();
+      if (mdRef.current) scrollToFragment(mdRef.current, decodeFragment(href.slice(1)));
+      return;
+    }
+    const docUrl = a.getAttribute('data-doc-url');
+    if (docUrl && followDocLinks) {
+      e.preventDefault();
+      navigate(docUrl);
+    }
+  };
 
   const reload = useCallback(() => {
     if (isMarkdown && !raw) {
@@ -175,13 +216,13 @@ export function IframeCompanion({ url: initialUrl, label, onNavigate }: {
       {showMarkdown ? (
         md === null
           ? <div class="companion-loading">Loading...</div>
-          : <div class="iframe-companion-markdown fv-markdown" dangerouslySetInnerHTML={{ __html: md }} />
+          : <div ref={mdRef} onClick={onMarkdownClick} class="iframe-companion-markdown fv-markdown" dangerouslySetInnerHTML={{ __html: md }} />
       ) : (
         <iframe
           ref={iframeRef}
           src={url}
           class="iframe-companion-frame"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
         />
       )}
     </div>

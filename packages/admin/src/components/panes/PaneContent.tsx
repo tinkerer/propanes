@@ -46,7 +46,8 @@ import {
   markSessionExited,
 } from '../../lib/sessions.js';
 import { sessionsInitialized } from '../../lib/session-state.js';
-import { applications, selectedAppId, appLabel } from '../../lib/state.js';
+import { applications, selectedAppId, appLabel, currentRoute, navigate } from '../../lib/state.js';
+import { standaloneRouteId, standaloneUrlRoute } from '../../lib/markdown-links.js';
 
 export function renderTabContent(
   sid: string,
@@ -174,6 +175,7 @@ export function renderTabContent(
   const isArtifact = sid.startsWith('artifact:');
   const isTasks = sid.startsWith('tasks:');
   const isFiles = sid.startsWith('files:');
+  const isStandalone = standaloneRouteId(currentRoute.value) === sid;
   const isCompanion = isJsonl || isSummary || isFeedback || isIframe || isTerminal || isIsolate || isUrl || isFile || isWiggumRuns || isArtifact || isTasks || isFiles;
   const realSid = isCompanion ? sid.slice(sid.indexOf(':') + 1) : sid;
   const sess = (isIsolate || isUrl || isFile || isWiggumRuns || isArtifact || isTasks || isFiles) ? null : sessionMap.get(realSid);
@@ -193,7 +195,17 @@ export function renderTabContent(
       ) : isFile ? (
         <FileCompanionView filePath={realSid} />
       ) : isUrl ? (
-        <IframeCompanion url={realSid} onNavigate={(next) => retargetUrlCompanion(realSid, next)} />
+        <IframeCompanion
+          url={realSid}
+          onNavigate={(next) => {
+            if (!isStandalone) return retargetUrlCompanion(realSid, next);
+            // The route names the URL here, so each page gets a history entry
+            // (Back works) and an address that survives a reload.
+            navigate(standaloneUrlRoute(next));
+            return true;
+          }}
+          followDocLinks={isStandalone}
+        />
       ) : isIsolate ? (
         (() => {
           const entry = getIsolateEntry(realSid);
